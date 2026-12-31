@@ -312,13 +312,13 @@ func _process(delta: float) -> void:
     distance += speed * delta * 0.8
     sway_clock += delta
     if road_material != null:
-        road_material.set_shader_parameter("scroll_speed", 26.0)
+        road_material.set_shader_parameter("scroll_speed", speed)
     for marking in road_markings:
-        marking.position.z += 26.0 * delta
+        marking.position.z += speed * delta
         if marking.position.z > 12.0:
             marking.position.z -= 192.0
     for tree in trees:
-        tree.position.z += 26.0 * delta
+        tree.position.z += speed * delta
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0

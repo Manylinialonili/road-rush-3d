@@ -36,16 +36,61 @@ func _build_world() -> void:
     e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     e.ambient_light_color = Color(0.65, 0.72, 0.82)
     e.ambient_light_energy = 0.8
+    e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    e.ssao_enabled = true
+    e.ssao_radius = 2.0
+    e.ssao_intensity = 1.4
+    e.ssil_enabled = true
+    e.ssil_intensity = 0.45
+    e.fog_enabled = true
+    e.fog_light_color = Color(0.66, 0.75, 0.84)
+    e.fog_density = 0.0018
     env.environment = e
     add_child(env)
 
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -25, 0)
-    sun.light_energy = 1.25
+    sun.light_energy = 1.35
+    sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 90.0
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
     add_child(sun)
 
     _box(self, Vector3(0, -0.68, -75), Vector3(42, 0.5, 210), Color(0.12, 0.42, 0.16))
+    # Procedural grass with several scales of color and blade-like variation.
+    var grass := MeshInstance3D.new()
+    var grass_mesh := PlaneMesh.new()
+    grass_mesh.size = Vector2(42.0, 210.0)
+    grass.mesh = grass_mesh
+    grass.position = Vector3(0, -0.414, -75)
+    var grass_shader := Shader.new()
+    grass_shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+    vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+    return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
+}
+void fragment() {
+    vec2 p=UV*vec2(34.0,180.0);
+    float broad=noise(p*0.22);
+    float patches=noise(p*1.7);
+    float blades=hash(floor(p*vec2(95.0,260.0)));
+    vec3 dark=vec3(0.025,0.105,0.035);
+    vec3 light=vec3(0.13,0.29,0.065);
+    ALBEDO=mix(dark,light,broad*0.48+patches*0.35+blades*0.17);
+    ROUGHNESS=1.0;
+}
+"""
+    var grass_mat := ShaderMaterial.new()
+    grass_mat.shader = grass_shader
+    grass.material_override = grass_mat
+    add_child(grass)
     _box(self, Vector3(0, -0.34, -75), Vector3(10, 0.15, 210), Color(0.12, 0.13, 0.15))
+    for side in [-1.0, 1.0]:
+        _box(self, Vector3(side * 5.35, -0.37, -75), Vector3(0.7, 0.12, 210), Color(0.24, 0.22, 0.17))
+        _box(self, Vector3(side * 5.85, -0.36, -75), Vector3(0.08, 0.10, 210), Color(0.48, 0.43, 0.31))
     var asphalt := MeshInstance3D.new()
     var road_mesh := PlaneMesh.new()
     road_mesh.size = Vector2(10.0, 210.0)
@@ -137,6 +182,7 @@ func _create_tree() -> Node3D:
     bark.albedo_color = Color(0.25, 0.12, 0.055)
     bark.roughness = 1.0
     trunk.material_override = bark
+    trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
     tree.add_child(trunk)
     var greens := [Color(0.055, 0.27, 0.09), Color(0.075, 0.36, 0.12), Color(0.12, 0.43, 0.15)]
     for i in range(3):
@@ -150,7 +196,9 @@ func _create_tree() -> Node3D:
         var leaves := StandardMaterial3D.new()
         leaves.albedo_color = greens[i]
         leaves.roughness = 0.92
+        leaves.vertex_color_use_as_albedo = false
         crown.material_override = leaves
+        crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
         tree.add_child(crown)
     for side in [-1.0, 1.0]:
         var branch := MeshInstance3D.new()
@@ -202,9 +250,13 @@ void fragment() {
     body.material_override = body_mat
     _box(parent, Vector3(0, 0.82, -0.18), Vector3(1.32, 0.58, 1.62), paint.darkened(0.12))
     var glass := StandardMaterial3D.new()
-    glass.albedo_color = Color(0.035, 0.12, 0.19)
-    glass.metallic = 0.25
-    glass.roughness = 0.16
+    glass.albedo_color = Color(0.018, 0.075, 0.105)
+    glass.metallic = 0.42
+    glass.roughness = 0.12
+    glass.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+    glass.clearcoat_enabled = true
+    glass.clearcoat = 0.9
+    glass.clearcoat_roughness = 0.08
     var windshield := _box(parent, Vector3(0, 0.88, -0.94), Vector3(1.16, 0.39, 0.055), Color.WHITE)
     windshield.material_override = glass
     var rear_glass := _box(parent, Vector3(0, 0.88, 0.62), Vector3(1.12, 0.36, 0.055), Color.WHITE)
@@ -212,6 +264,11 @@ void fragment() {
     for x in [-0.69, 0.69]:
         var side_window := _box(parent, Vector3(x, 0.88, -0.15), Vector3(0.035, 0.36, 0.92), Color.WHITE)
         side_window.material_override = glass
+    # Fine body accents, door seams and lower front intake.
+    for side in [-1.0, 1.0]:
+        var door_seam := _box(parent, Vector3(side * 0.866, 0.47, 0.12), Vector3(0.012, 0.36, 0.012), Color(0.012, 0.018, 0.025))
+        var handle := _box(parent, Vector3(side * 0.878, 0.68, 0.34), Vector3(0.025, 0.035, 0.18), Color(0.48, 0.52, 0.58))
+    _box(parent, Vector3(0, 0.35, -1.635), Vector3(0.78, 0.12, 0.035), Color(0.012, 0.016, 0.021))
     for x in [-0.58, 0.58]:
         var headlight_mat := StandardMaterial3D.new()
         headlight_mat.albedo_color = Color(1.0, 0.91, 0.65)

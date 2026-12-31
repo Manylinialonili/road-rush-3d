@@ -37,8 +37,34 @@ func _build_world() -> void:
     sun.light_energy = 1.25
     add_child(sun)
 
-    _box(self, Vector3(0, -0.65, -75), Vector3(13, 0.5, 210), Color(0.12, 0.48, 0.19))
-    _box(self, Vector3(0, -0.32, -75), Vector3(10, 0.15, 210), Color(0.16, 0.17, 0.19))
+    _box(self, Vector3(0, -0.68, -75), Vector3(42, 0.5, 210), Color(0.12, 0.42, 0.16))
+    _box(self, Vector3(0, -0.34, -75), Vector3(10, 0.15, 210), Color(0.12, 0.13, 0.15))
+    var asphalt := MeshInstance3D.new()
+    var road_mesh := PlaneMesh.new()
+    road_mesh.size = Vector2(10.0, 210.0)
+    asphalt.mesh = road_mesh
+    asphalt.position = Vector3(0, -0.255, -75)
+    var road_shader := Shader.new()
+    road_shader.code = """
+shader_type spatial;
+render_mode cull_disabled;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+    vec2 p = UV * vec2(12.0, 240.0);
+    float n = hash(floor(p * 2.0)) * 0.10 + hash(floor(p * 0.35)) * 0.08;
+    float grain = hash(floor(UV * vec2(900.0, 1800.0))) * 0.055;
+    vec3 asphalt = vec3(0.105, 0.115, 0.13) + n + grain;
+    ALBEDO = asphalt;
+    ROUGHNESS = 0.96;
+}
+"""
+    var road_mat := ShaderMaterial.new()
+    road_mat.shader = road_shader
+    asphalt.material_override = road_mat
+    add_child(asphalt)
+    for x in [-4.75, 4.75]:
+        _box(self, Vector3(x, -0.12, -75), Vector3(0.12, 0.18, 210), Color(0.92, 0.9, 0.78))
+        _box(self, Vector3(x * 1.12, -0.10, -75), Vector3(0.65, 0.12, 210), Color(0.32, 0.31, 0.28))
     for x in [-5.0, 5.0]:
         _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
     for z in range(-175, 10, 10):
@@ -56,16 +82,74 @@ func _build_car() -> void:
     car = CharacterBody3D.new()
     car.position = Vector3(0, 0.35, 3)
     add_child(car)
-    _box(car, Vector3(0, 0.35, 0), Vector3(1.65, 0.65, 3.0), Color(0.08, 0.42, 0.95))
-    _box(car, Vector3(0, 0.88, -0.15), Vector3(1.25, 0.55, 1.35), Color(0.12, 0.2, 0.28))
-    for x in [-0.92, 0.92]:
-        for z in [-0.95, 0.95]:
-            _box(car, Vector3(x, 0.18, z), Vector3(0.28, 0.48, 0.55), Color(0.025, 0.025, 0.03))
+    _build_vehicle(car, Color(0.035, 0.28, 0.95), true)
     camera = Camera3D.new()
     camera.position = Vector3(0, 5.2, 10.5)
     camera.rotation_degrees = Vector3(-19, 0, 0)
     camera.current = true
     car.add_child(camera)
+
+func _build_vehicle(parent: Node3D, paint: Color, is_player: bool) -> void:
+    var body := _box(parent, Vector3(0, 0.43, 0), Vector3(1.72, 0.62, 3.15), paint)
+    var body_mat := StandardMaterial3D.new()
+    body_mat.albedo_color = paint
+    body_mat.metallic = 0.48
+    body_mat.roughness = 0.28
+    body.material_override = body_mat
+    _box(parent, Vector3(0, 0.82, -0.18), Vector3(1.32, 0.58, 1.62), paint.darkened(0.12))
+    var glass := StandardMaterial3D.new()
+    glass.albedo_color = Color(0.035, 0.12, 0.19)
+    glass.metallic = 0.25
+    glass.roughness = 0.16
+    var windshield := _box(parent, Vector3(0, 0.88, -0.94), Vector3(1.16, 0.39, 0.055), Color.WHITE)
+    windshield.material_override = glass
+    var rear_glass := _box(parent, Vector3(0, 0.88, 0.62), Vector3(1.12, 0.36, 0.055), Color.WHITE)
+    rear_glass.material_override = glass
+    for x in [-0.69, 0.69]:
+        var side_window := _box(parent, Vector3(x, 0.88, -0.15), Vector3(0.035, 0.36, 0.92), Color.WHITE)
+        side_window.material_override = glass
+    for x in [-0.58, 0.58]:
+        var headlight_mat := StandardMaterial3D.new()
+        headlight_mat.albedo_color = Color(1.0, 0.91, 0.65)
+        headlight_mat.emission_enabled = true
+        headlight_mat.emission = Color(1.0, 0.78, 0.42)
+        var lamp := _box(parent, Vector3(x, 0.48, -1.59), Vector3(0.34, 0.16, 0.045), Color.WHITE)
+        lamp.material_override = headlight_mat
+        _box(parent, Vector3(x, 0.48, 1.59), Vector3(0.3, 0.14, 0.045), Color(0.8, 0.025, 0.02))
+    _box(parent, Vector3(0, 0.17, -1.61), Vector3(1.55, 0.16, 0.12), Color(0.12, 0.13, 0.15))
+    _box(parent, Vector3(0, 0.17, 1.61), Vector3(1.55, 0.16, 0.12), Color(0.12, 0.13, 0.15))
+    for x in [-0.91, 0.91]:
+        for z in [-1.0, 1.0]:
+            var wheel := MeshInstance3D.new()
+            var wheel_mesh := CylinderMesh.new()
+            wheel_mesh.top_radius = 0.34
+            wheel_mesh.bottom_radius = 0.34
+            wheel_mesh.height = 0.22
+            wheel_mesh.radial_segments = 16
+            wheel.mesh = wheel_mesh
+            wheel.position = Vector3(x, 0.28, z)
+            wheel.rotation_degrees.z = 90
+            var rubber := StandardMaterial3D.new()
+            rubber.albedo_color = Color(0.018, 0.02, 0.025)
+            rubber.roughness = 0.98
+            wheel.material_override = rubber
+            parent.add_child(wheel)
+            var hub := MeshInstance3D.new()
+            var hub_mesh := CylinderMesh.new()
+            hub_mesh.top_radius = 0.16
+            hub_mesh.bottom_radius = 0.16
+            hub_mesh.height = 0.235
+            hub_mesh.radial_segments = 12
+            hub.mesh = hub_mesh
+            hub.position = Vector3(x * 1.012, 0.28, z)
+            hub.rotation_degrees.z = 90
+            var metal := StandardMaterial3D.new()
+            metal.albedo_color = Color(0.52, 0.56, 0.62)
+            metal.metallic = 0.8
+            hub.material_override = metal
+            parent.add_child(hub)
+    if is_player:
+        _box(parent, Vector3(0, 0.16, 0.05), Vector3(1.45, 0.08, 1.25), Color(0.025, 0.03, 0.04))
 
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
@@ -137,8 +221,7 @@ func _spawn_traffic() -> void:
     obstacle.position = Vector3(LANES[randi() % LANES.size()], 0.0, -115.0)
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
-    _box(obstacle, Vector3(0, 0.75, 0), Vector3(1.7, 1.25, 3.0), paint)
-    _box(obstacle, Vector3(0, 1.35, -0.1), Vector3(1.2, 0.55, 1.35), Color(0.12, 0.18, 0.22))
+    _build_vehicle(obstacle, paint, false)
     traffic.append(obstacle)
 
 func _process(delta: float) -> void:

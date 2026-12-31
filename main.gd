@@ -316,6 +316,7 @@ func _spawn_traffic() -> void:
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
+    obstacle.set_meta("traffic_speed", randf_range(20.0, 34.0))
     traffic.append(obstacle)
 
 func _process(delta: float) -> void:
@@ -354,7 +355,9 @@ func _process(delta: float) -> void:
         steer += 1.0
     car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
     for obstacle in traffic.duplicate():
-        obstacle.position.z += 26.0 * delta
+        # Traffic travels forward independently in world space; relative motion depends on player speed.
+        var traffic_speed: float = obstacle.get_meta("traffic_speed", 26.0)
+        obstacle.position.z += (speed - traffic_speed) * delta
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()

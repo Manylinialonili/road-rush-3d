@@ -14,6 +14,8 @@ var game_over := false
 var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
 var trees: Array[Node3D] = []
+var road_markings: Array[MeshInstance3D] = []
+var road_material: ShaderMaterial
 var sway_clock := 0.0
 var score_label: Label
 var message_label: Label
@@ -52,9 +54,12 @@ func _build_world() -> void:
     road_shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
+uniform float scroll_speed = 0.0;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void fragment() {
-    vec2 p = UV * vec2(12.0, 240.0);
+    vec2 moving_uv = UV;
+    moving_uv.y += TIME * scroll_speed * 0.0008;
+    vec2 p = moving_uv * vec2(12.0, 240.0);
     float n = hash(floor(p * 2.0)) * 0.10 + hash(floor(p * 0.35)) * 0.08;
     float grain = hash(floor(UV * vec2(900.0, 1800.0))) * 0.055;
     vec3 asphalt = vec3(0.105, 0.115, 0.13) + n + grain;
@@ -62,9 +67,9 @@ void fragment() {
     ROUGHNESS = 0.96;
 }
 """
-    var road_mat := ShaderMaterial.new()
-    road_mat.shader = road_shader
-    asphalt.material_override = road_mat
+    road_material = ShaderMaterial.new()
+    road_material.shader = road_shader
+    asphalt.material_override = road_material
     add_child(asphalt)
     for x in [-4.75, 4.75]:
         _box(self, Vector3(x, -0.12, -75), Vector3(0.12, 0.18, 210), Color(0.92, 0.9, 0.78))
@@ -72,8 +77,9 @@ void fragment() {
     for x in [-5.0, 5.0]:
         _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
     for z in range(-175, 10, 10):
-        _box(self, Vector3(-1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
-        _box(self, Vector3(1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+        for x in [-1.6, 1.6]:
+            var marking := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+            road_markings.append(marking)
     for z in range(-180, 24, 12):
         for x in [-8.0, 8.0]:
             var tree := _create_tree()
@@ -305,6 +311,12 @@ func _process(delta: float) -> void:
         speed = move_toward(speed, 26.0, 7.0 * delta)
     distance += speed * delta * 0.8
     sway_clock += delta
+    if road_material != null:
+        road_material.set_shader_parameter("scroll_speed", speed)
+    for marking in road_markings:
+        marking.position.z += speed * delta
+        if marking.position.z > 12.0:
+            marking.position.z -= 192.0
     for tree in trees:
         tree.position.z += speed * delta
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
@@ -321,7 +333,7 @@ func _process(delta: float) -> void:
         steer += 1.0
     car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
     for obstacle in traffic.duplicate():
-        obstacle.position.z += 26.0 * delta
+        obstacle.position.z += speed * delta
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()
@@ -342,7 +354,7 @@ func _reset_game() -> void:
         obstacle.queue_free()
     traffic.clear()
     distance = 0.0
-    speed = 26.0
+    speed = 0.0
     spawn_timer = 0.8
     game_over = false
     left_held = false

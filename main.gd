@@ -400,12 +400,7 @@ func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_lef
     b.focus_mode = Control.FOCUS_NONE
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-    if is_left:
-        b.button_down.connect(func(): left_held = true)
-        b.button_up.connect(func(): left_held = false)
-    else:
-        b.button_down.connect(func(): right_held = true)
-        b.button_up.connect(func(): right_held = false)
+    # Android touch state is handled centrally in _input for true multi-touch.
     parent.add_child(b)
 
 func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
@@ -420,12 +415,7 @@ func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_ga
     b.focus_mode = Control.FOCUS_NONE
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-    if is_gas:
-        b.button_down.connect(func(): gas_held = true)
-        b.button_up.connect(func(): gas_held = false)
-    else:
-        b.button_down.connect(func(): brake_held = true)
-        b.button_up.connect(func(): brake_held = false)
+    # Android touch state is handled centrally in _input for true multi-touch.
     parent.add_child(b)
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:

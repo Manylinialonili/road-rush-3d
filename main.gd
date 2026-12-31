@@ -125,7 +125,7 @@ func _create_tree() -> Node3D:
 
 func _build_car() -> void:
     car = CharacterBody3D.new()
-    car.position = Vector3(0, 0.35, 3)
+    car.position = Vector3(0, -0.18, 3)
     add_child(car)
     _build_vehicle(car, Color(0.035, 0.28, 0.95), true)
     camera = Camera3D.new()
@@ -286,7 +286,7 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInst
 
 func _spawn_traffic() -> void:
     var obstacle := Node3D.new()
-    obstacle.position = Vector3(LANES[randi() % LANES.size()], 0.0, -115.0)
+    obstacle.position = Vector3(LANES[randi() % LANES.size()], -0.18, -115.0)
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
@@ -321,7 +321,7 @@ func _process(delta: float) -> void:
         steer += 1.0
     car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
     for obstacle in traffic.duplicate():
-        obstacle.position.z += speed * delta
+        obstacle.position.z += 26.0 * delta
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()
@@ -350,7 +350,7 @@ func _reset_game() -> void:
     gas_held = false
     brake_held = false
     sway_clock = 0.0
-    car.position = Vector3(0, 0.35, 3)
+    car.position = Vector3(0, -0.18, 3)
     message_label.text = ""
     var restart: Button = message_label.get_meta("restart_button")
     restart.visible = false

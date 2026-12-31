@@ -6,6 +6,8 @@ var car: CharacterBody3D
 var camera: Camera3D
 var left_held := false
 var right_held := false
+var gas_held := false
+var brake_held := false
 var speed := 26.0
 var distance := 0.0
 var game_over := false
@@ -176,6 +178,8 @@ func _build_ui() -> void:
 
     _make_hold_button(panel, "◀", Vector2(35, -145), true)
     _make_hold_button(panel, "▶", Vector2(175, -145), false)
+    _make_pedal_button(panel, "ГАЗ ▲", Vector2(-260, -145), true)
+    _make_pedal_button(panel, "ТОРМОЗ ▼", Vector2(-130, -145), false)
     var restart := Button.new()
     restart.text = "ЗАНОВО"
     restart.position = Vector2(-105, 25)
@@ -203,7 +207,7 @@ func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_lef
         b.button_up.connect(func(): right_held = false)
     parent.add_child(b)
 
-func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:\n    var b := Button.new()\n    b.text = caption\n    b.size = Vector2(115, 100)\n    b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)\n    b.position = offset\n    b.add_theme_font_size_override("font_size", 22)\n    if is_gas:\n        b.button_down.connect(func(): gas_held = true)\n        b.button_up.connect(func(): gas_held = false)\n    else:\n        b.button_down.connect(func(): brake_held = true)\n        b.button_up.connect(func(): brake_held = false)\n    parent.add_child(b)\n\nfunc _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color):
     var mesh := BoxMesh.new()
     mesh.size = size
     var mi := MeshInstance3D.new()

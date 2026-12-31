@@ -134,6 +134,8 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInst
 
 func _spawn_traffic() -> void:
     var obstacle := Node3D.new()
+    obstacle.position = Vector3(LANES[randi() % LANES.size()], 0.0, -115.0)
+    add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _box(obstacle, Vector3(0, 0.75, 0), Vector3(1.7, 1.25, 3.0), paint)
     _box(obstacle, Vector3(0, 1.35, -0.1), Vector3(1.2, 0.55, 1.35), Color(0.12, 0.18, 0.22))

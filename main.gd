@@ -54,16 +54,34 @@ func _build_world() -> void:
     road_shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
-uniform float scroll_speed = 0.0;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 void fragment() {
-    vec2 moving_uv = UV;
-    vec2 p = moving_uv * vec2(12.0, 240.0);
-    float n = hash(floor(p * 2.0)) * 0.10 + hash(floor(p * 0.35)) * 0.08;
-    float grain = hash(floor(UV * vec2(900.0, 1800.0))) * 0.055;
-    vec3 asphalt = vec3(0.105, 0.115, 0.13) + n + grain;
-    ALBEDO = asphalt;
-    ROUGHNESS = 0.96;
+    vec2 uv = UV;
+    // Broad, subtle worn patches plus fine asphalt aggregate.
+    float broad = noise(uv * vec2(18.0, 150.0));
+    float mid = noise(uv * vec2(150.0, 900.0));
+    float fine = hash(floor(uv * vec2(1100.0, 2200.0)));
+    float speckle = smoothstep(0.76, 0.98, fine);
+    float variation = (broad - 0.5) * 0.075
+                    + (mid - 0.5) * 0.055
+                    + (fine - 0.5) * 0.065
+                    - speckle * 0.018;
+    vec3 base = vec3(0.075, 0.083, 0.092);
+    ALBEDO = clamp(base + vec3(variation), vec3(0.025), vec3(0.19));
+    ROUGHNESS = 0.98;
 }
 """
     road_material = ShaderMaterial.new()

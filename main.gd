@@ -312,13 +312,13 @@ func _process(delta: float) -> void:
     distance += speed * delta * 0.8
     sway_clock += delta
     if road_material != null:
-        road_material.set_shader_parameter("scroll_speed", speed)
+        road_material.set_shader_parameter("scroll_speed", 26.0)
     for marking in road_markings:
-        marking.position.z += speed * delta
+        marking.position.z += 26.0 * delta
         if marking.position.z > 12.0:
             marking.position.z -= 192.0
     for tree in trees:
-        tree.position.z += speed * delta
+        tree.position.z += 26.0 * delta
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0
@@ -333,7 +333,7 @@ func _process(delta: float) -> void:
         steer += 1.0
     car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
     for obstacle in traffic.duplicate():
-        obstacle.position.z += speed * delta
+        obstacle.position.z += 26.0 * delta
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()

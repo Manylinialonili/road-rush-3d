@@ -20,6 +20,7 @@ var grass_material: ShaderMaterial
 var road_scroll_offset := 0.0
 var sway_clock := 0.0
 var active_touches: Dictionary = {}
+var touch_buttons: Dictionary = {}
 var score_label: Label
 var message_label: Label
 
@@ -386,37 +387,61 @@ func _build_ui() -> void:
     restart.visible = false
     message_label.set_meta("restart_button", restart)
 
-func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_left: bool) -> void:
-    var b := Button.new()
-    b.text = caption
-    b.size = Vector2(138, 124)
-    b.position = Vector2(offset.x, 0)
-    b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-    b.position = offset
-    b.add_theme_font_size_override("font_size", 48)
-    b.add_theme_constant_override("outline_size", 2)
+func _style_touch_button(b: Button, base: Color, pressed: Color, font_size: int) -> void:
+    b.add_theme_font_size_override("font_size", font_size)
     b.add_theme_color_override("font_color", Color(1, 1, 1))
-    b.add_theme_color_override("font_pressed_color", Color(0.9, 0.95, 1.0))
+    b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+    b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+    b.add_theme_constant_override("outline_size", 0)
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = base
+    normal.corner_radius_top_left = 22
+    normal.corner_radius_top_right = 22
+    normal.corner_radius_bottom_left = 22
+    normal.corner_radius_bottom_right = 22
+    normal.border_width_left = 2
+    normal.border_width_right = 2
+    normal.border_width_top = 2
+    normal.border_width_bottom = 5
+    normal.border_color = base.lightened(0.32)
+    normal.shadow_color = Color(0, 0, 0, 0.35)
+    normal.shadow_size = 7
+    normal.content_margin_left = 10
+    normal.content_margin_right = 10
+    var down := normal.duplicate() as StyleBoxFlat
+    down.bg_color = pressed
+    down.border_color = pressed.lightened(0.3)
+    down.shadow_size = 1
+    b.add_theme_stylebox_override("normal", normal)
+    b.add_theme_stylebox_override("hover", normal)
+    b.add_theme_stylebox_override("pressed", down)
     b.focus_mode = Control.FOCUS_NONE
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-    # Android touch state is handled centrally in _input for true multi-touch.
+    b.add_theme_color_override("font_disabled_color", Color(1, 1, 1))
+
+func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_left: bool) -> void:
+    var b := Button.new()
+    b.text = caption
+    b.size = Vector2(150, 126)
+    b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+    b.position = offset
+    _style_touch_button(b, Color(0.035, 0.20, 0.34, 0.94), Color(0.05, 0.42, 0.68, 1.0), 52)
     parent.add_child(b)
+    touch_buttons["left" if is_left else "right"] = b
 
 func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
     var b := Button.new()
     b.text = caption
-    b.size = Vector2(138, 124)
+    b.size = Vector2(150, 126)
     b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     b.position = offset
-    b.add_theme_font_size_override("font_size", 25)
-    b.add_theme_color_override("font_color", Color(1, 1, 1))
-    b.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.65))
-    b.focus_mode = Control.FOCUS_NONE
-    b.mouse_filter = Control.MOUSE_FILTER_STOP
-    b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
-    # Android touch state is handled centrally in _input for true multi-touch.
+    if is_gas:
+        _style_touch_button(b, Color(0.055, 0.34, 0.16, 0.96), Color(0.08, 0.55, 0.24, 1.0), 27)
+    else:
+        _style_touch_button(b, Color(0.42, 0.075, 0.065, 0.96), Color(0.68, 0.12, 0.09, 1.0), 24)
     parent.add_child(b)
+    touch_buttons["gas" if is_gas else "brake"] = b
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
     var mesh := BoxMesh.new()
@@ -441,20 +466,16 @@ func _spawn_traffic() -> void:
     traffic.append(obstacle)
 
 func _input(event: InputEvent) -> void:
-    # Independent finger tracking allows steering and pedals to be held together.
+    # Match each finger to the actual visible button rectangle, not guessed screen percentages.
     if event is InputEventScreenTouch:
         if event.pressed:
-            var size := get_viewport().get_visible_rect().size
             var p: Vector2 = event.position
-            if p.y >= size.y * 0.68:
-                var action := ""
-                if p.x < size.x * 0.44:
-                    action = "left" if p.x < size.x * 0.22 else "right"
-                elif p.x > size.x * 0.56:
-                    action = "gas" if p.x < size.x * 0.78 else "brake"
-                if action != "":
+            for action in touch_buttons:
+                var button: Button = touch_buttons[action]
+                if button.visible and button.get_global_rect().has_point(p):
                     active_touches[event.index] = action
                     _refresh_touch_controls()
+                    break
         else:
             active_touches.erase(event.index)
             _refresh_touch_controls()

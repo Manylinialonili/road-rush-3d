@@ -15,6 +15,9 @@ var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
 var trees: Array[Node3D] = []
 var road_markings: Array[MeshInstance3D] = []
+var ramps: Array[Node3D] = []
+var jump_height := 0.0
+var jump_velocity := 0.0
 var road_material: ShaderMaterial
 var road_scroll_offset := 0.0
 var sway_clock := 0.0
@@ -100,12 +103,26 @@ void fragment() {
         for x in [-1.6, 1.6]:
             var marking := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
             road_markings.append(marking)
+    _build_ramps()
     for z in range(-180, 24, 12):
         for x in [-8.0, 8.0]:
             var tree := _create_tree()
             tree.position = Vector3(x, 0, z)
             add_child(tree)
             trees.append(tree)
+
+func _build_ramps() -> void:
+    for i in range(3):
+        var ramp := Node3D.new()
+        ramp.position = Vector3(LANES[randi() % LANES.size()], -0.16, -75.0 - float(i) * 70.0)
+        var surface := _box(ramp, Vector3(0, 0.32, 0), Vector3(2.65, 0.22, 5.0), Color(0.95, 0.48, 0.06))
+        surface.rotation.x = 0.16
+        for side in [-1.0, 1.0]:
+            var rail := _box(ramp, Vector3(side * 1.18, 0.48, 0), Vector3(0.16, 0.28, 5.0), Color(0.98, 0.82, 0.12))
+            rail.rotation.x = 0.16
+        add_child(ramp)
+        ramp.set_meta("triggered", false)
+        ramps.append(ramp)
 
 func _create_tree() -> Node3D:
     var tree := Node3D.new()
@@ -331,6 +348,13 @@ func _process(delta: float) -> void:
     else:
         speed = move_toward(speed, 26.0, 7.0 * delta)
     distance += speed * delta * 0.8
+    # A little suspension movement makes the car feel connected to the road.
+    if jump_velocity != 0.0 or jump_height > 0.0:
+        jump_velocity -= 20.0 * delta
+        jump_height = maxf(0.0, jump_height + jump_velocity * delta)
+        if jump_height == 0.0:
+            jump_velocity = 0.0
+    car.position.y = -0.18 + jump_height
     sway_clock += delta
     for tree in trees:
         tree.position.z += speed * delta
@@ -344,6 +368,17 @@ func _process(delta: float) -> void:
         marking.position.z += speed * delta * 0.9
         if marking.position.z > 12.0:
             marking.position.z -= 190.0
+    # Ramps approach with the road flow and launch the car when driven over.
+    for ramp in ramps:
+        ramp.position.z += speed * delta
+        if not ramp.get_meta("triggered", false) and absf(ramp.position.z - car.position.z) < 2.6 and absf(ramp.position.x - car.position.x) < 1.55:
+            ramp.set_meta("triggered", true)
+            if jump_height <= 0.05:
+                jump_velocity = 8.5
+        if ramp.position.z > 18.0:
+            ramp.position.z -= 210.0
+            ramp.position.x = LANES[randi() % LANES.size()]
+            ramp.set_meta("triggered", false)
     spawn_timer -= delta
     if spawn_timer <= 0:
         _spawn_traffic()
@@ -386,6 +421,8 @@ func _reset_game() -> void:
     gas_held = false
     brake_held = false
     sway_clock = 0.0
+    jump_height = 0.0
+    jump_velocity = 0.0
     car.position = Vector3(0, -0.18, 3)
     message_label.text = ""
     var restart: Button = message_label.get_meta("restart_button")

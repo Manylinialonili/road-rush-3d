@@ -8,11 +8,13 @@ var left_held := false
 var right_held := false
 var gas_held := false
 var brake_held := false
-var speed := 26.0
+var speed := 0.0
 var distance := 0.0
 var game_over := false
 var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
+var trees: Array[Node3D] = []
+var sway_clock := 0.0
 var score_label: Label
 var message_label: Label
 
@@ -72,13 +74,54 @@ void fragment() {
     for z in range(-175, 10, 10):
         _box(self, Vector3(-1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
         _box(self, Vector3(1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
-    for z in range(-180, 15, 12):
+    for z in range(-180, 24, 12):
         for x in [-8.0, 8.0]:
-            var tree := Node3D.new()
+            var tree := _create_tree()
             tree.position = Vector3(x, 0, z)
             add_child(tree)
-            _box(tree, Vector3(0, 1.0, 0), Vector3(0.5, 2.0, 0.5), Color(0.32, 0.19, 0.1))
-            _box(tree, Vector3(0, 2.7, 0), Vector3(2.0, 2.2, 2.0), Color(0.08, 0.38, 0.16))
+            trees.append(tree)
+
+func _create_tree() -> Node3D:
+    var tree := Node3D.new()
+    var trunk := MeshInstance3D.new()
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.16
+    trunk_mesh.bottom_radius = 0.28
+    trunk_mesh.height = 2.5
+    trunk_mesh.radial_segments = 9
+    trunk.mesh = trunk_mesh
+    trunk.position.y = 1.15
+    var bark := StandardMaterial3D.new()
+    bark.albedo_color = Color(0.25, 0.12, 0.055)
+    bark.roughness = 1.0
+    trunk.material_override = bark
+    tree.add_child(trunk)
+    var greens := [Color(0.055, 0.27, 0.09), Color(0.075, 0.36, 0.12), Color(0.12, 0.43, 0.15)]
+    for i in range(3):
+        var crown := MeshInstance3D.new()
+        var crown_mesh := SphereMesh.new()
+        crown_mesh.radius = 1.15 - float(i) * 0.13
+        crown_mesh.height = 2.0 - float(i) * 0.2
+        crown.mesh = crown_mesh
+        crown.position = Vector3(0, 2.55 + float(i) * 0.62, 0)
+        crown.scale = Vector3(1.0 - float(i) * 0.12, 1.0, 0.92 - float(i) * 0.1)
+        var leaves := StandardMaterial3D.new()
+        leaves.albedo_color = greens[i]
+        leaves.roughness = 0.92
+        crown.material_override = leaves
+        tree.add_child(crown)
+    for side in [-1.0, 1.0]:
+        var branch := MeshInstance3D.new()
+        var branch_mesh := CylinderMesh.new()
+        branch_mesh.top_radius = 0.07
+        branch_mesh.bottom_radius = 0.12
+        branch_mesh.height = 1.15
+        branch.mesh = branch_mesh
+        branch.position = Vector3(side * 0.42, 2.05, 0)
+        branch.rotation_degrees.z = side * 38.0
+        branch.material_override = bark
+        tree.add_child(branch)
+    return tree
 
 func _build_car() -> void:
     car = CharacterBody3D.new()
@@ -199,6 +242,9 @@ func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_lef
     b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     b.position = offset
     b.add_theme_font_size_override("font_size", 42)
+    b.focus_mode = Control.FOCUS_NONE
+    b.mouse_filter = Control.MOUSE_FILTER_STOP
+    b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
     if is_left:
         b.button_down.connect(func(): left_held = true)
         b.button_up.connect(func(): left_held = false)
@@ -214,6 +260,9 @@ func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_ga
     b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     b.position = offset
     b.add_theme_font_size_override("font_size", 22)
+    b.focus_mode = Control.FOCUS_NONE
+    b.mouse_filter = Control.MOUSE_FILTER_STOP
+    b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
     if is_gas:
         b.button_down.connect(func(): gas_held = true)
         b.button_up.connect(func(): gas_held = false)
@@ -246,7 +295,21 @@ func _spawn_traffic() -> void:
 func _process(delta: float) -> void:
     if game_over:
         return
-    distance += speed * delta
+    var accelerating := gas_held or Input.is_action_pressed("ui_up")
+    var braking := brake_held or Input.is_action_pressed("ui_down")
+    if accelerating:
+        speed = minf(58.0, speed + 34.0 * delta)
+    elif braking:
+        speed = maxf(0.0, speed - 52.0 * delta)
+    else:
+        speed = move_toward(speed, 26.0, 7.0 * delta)
+    distance += speed * delta * 0.8
+    sway_clock += delta
+    for tree in trees:
+        tree.position.z += speed * delta
+        tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
+        if tree.position.z > 18.0:
+            tree.position.z -= 204.0
     spawn_timer -= delta
     if spawn_timer <= 0:
         _spawn_traffic()
@@ -267,7 +330,6 @@ func _process(delta: float) -> void:
             _end_game()
             return
     score_label.text = "ДИСТАНЦИЯ  %05d м    СКОРОСТЬ  %d" % [int(distance), int(speed * 6)]
-    speed = minf(38.0, 26.0 + distance / 500.0)
 
 func _end_game() -> void:
     game_over = true
@@ -285,6 +347,9 @@ func _reset_game() -> void:
     game_over = false
     left_held = false
     right_held = false
+    gas_held = false
+    brake_held = false
+    sway_clock = 0.0
     car.position = Vector3(0, 0.35, 3)
     message_label.text = ""
     var restart: Button = message_label.get_meta("restart_button")

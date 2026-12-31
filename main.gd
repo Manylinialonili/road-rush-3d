@@ -83,16 +83,24 @@ void fragment() {
     float tire_right = exp(-pow((uv.x - 0.66) * 34.0, 2.0));
     float tire_wear = (tire_left + tire_right) * 0.018;
     float seam = smoothstep(0.985, 0.998, noise(p * vec2(1.7, 28.0)));
-    float variation = (large_grain - 0.5) * 0.055
-                    + (patch_noise - 0.5) * 0.075
-                    + (aggregate - 0.5) * 0.105
-                    - pits * 0.035 - tire_wear - seam * 0.025;
-    vec3 asphalt_dark = vec3(0.045, 0.052, 0.061);
-    vec3 asphalt_light = vec3(0.105, 0.112, 0.119);
-    vec3 base = mix(asphalt_dark, asphalt_light, patch_noise * 0.55 + 0.2);
-    ALBEDO = clamp(base + vec3(variation), vec3(0.018), vec3(0.22));
-    ROUGHNESS = 0.94 - aggregate * 0.08;
-    METALLIC = 0.015;
+    float fine_grit = noise(p * vec2(430.0, 920.0));
+    float pebble = noise(p * vec2(78.0, 165.0));
+    float crack_noise = noise(p * vec2(8.0, 42.0));
+    float crack = smoothstep(0.80, 0.88, crack_noise) * (1.0 - smoothstep(0.88, 0.96, crack_noise));
+    float variation = (large_grain - 0.5) * 0.07
+                    + (patch_noise - 0.5) * 0.09
+                    + (aggregate - 0.5) * 0.12
+                    + (fine_grit - 0.5) * 0.045
+                    + (pebble - 0.5) * 0.035
+                    - pits * 0.045 - tire_wear - seam * 0.035 - crack * 0.025;
+    vec3 asphalt_dark = vec3(0.028, 0.033, 0.039);
+    vec3 asphalt_light = vec3(0.105, 0.111, 0.116);
+    vec3 base = mix(asphalt_dark, asphalt_light, patch_noise * 0.58 + 0.16);
+    ALBEDO = clamp(base + vec3(variation), vec3(0.012), vec3(0.22));
+    float height_detail = aggregate * 0.55 + fine_grit * 0.3 + pits * 0.15;
+    NORMAL = normalize(vec3(-dFdx(height_detail) * 0.32, -dFdy(height_detail) * 0.32, 1.0));
+    ROUGHNESS = 0.97 - aggregate * 0.12;
+    METALLIC = 0.0;
 }
 """
     road_material = ShaderMaterial.new()
@@ -170,10 +178,27 @@ func _build_car() -> void:
 
 func _build_vehicle(parent: Node3D, paint: Color, is_player: bool) -> void:
     var body := _box(parent, Vector3(0, 0.43, 0), Vector3(1.72, 0.62, 3.15), paint)
-    var body_mat := StandardMaterial3D.new()
-    body_mat.albedo_color = paint
-    body_mat.metallic = 0.48
-    body_mat.roughness = 0.28
+    var body_shader := Shader.new()
+    body_shader.code = """
+shader_type spatial;
+render_mode diffuse_burley, specular_schlick_ggx;
+uniform vec4 paint_color : source_color = vec4(0.035, 0.28, 0.95, 1.0);
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+    vec2 p = UV * vec2(420.0, 720.0);
+    float flake = smoothstep(0.72, 0.98, hash(floor(p)));
+    float broad = sin(UV.y * 18.0) * 0.012;
+    ALBEDO = paint_color.rgb * (0.94 + broad + flake * 0.10);
+    METALLIC = 0.72;
+    ROUGHNESS = 0.22 + flake * 0.08;
+    SPECULAR = 0.72;
+    CLEARCOAT = 1.0;
+    CLEARCOAT_ROUGHNESS = 0.12;
+}
+"""
+    var body_mat := ShaderMaterial.new()
+    body_mat.shader = body_shader
+    body_mat.set_shader_parameter("paint_color", Color(paint.r, paint.g, paint.b, 1.0))
     body.material_override = body_mat
     _box(parent, Vector3(0, 0.82, -0.18), Vector3(1.32, 0.58, 1.62), paint.darkened(0.12))
     var glass := StandardMaterial3D.new()
@@ -283,10 +308,11 @@ func _build_ui() -> void:
     message_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(message_label)
 
-    _make_hold_button(panel, "◀", Vector2(35, -145), true)
-    _make_hold_button(panel, "▶", Vector2(175, -145), false)
-    _make_pedal_button(panel, "ГАЗ ▲", Vector2(-260, -145), true)
-    _make_pedal_button(panel, "ТОРМОЗ ▼", Vector2(-130, -145), false)
+    # Four large touch zones stay separated so steering and pedals can be held together.
+    _make_hold_button(panel, "◀", Vector2(24, -154), true)
+    _make_hold_button(panel, "▶", Vector2(174, -154), false)
+    _make_pedal_button(panel, "ГАЗ ▲", Vector2(-306, -154), true)
+    _make_pedal_button(panel, "ТОРМОЗ ▼", Vector2(-156, -154), false)
     var restart := Button.new()
     restart.text = "ЗАНОВО"
     restart.position = Vector2(-105, 25)
@@ -301,11 +327,14 @@ func _build_ui() -> void:
 func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_left: bool) -> void:
     var b := Button.new()
     b.text = caption
-    b.size = Vector2(115, 100)
+    b.size = Vector2(138, 124)
     b.position = Vector2(offset.x, 0)
     b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     b.position = offset
-    b.add_theme_font_size_override("font_size", 42)
+    b.add_theme_font_size_override("font_size", 48)
+    b.add_theme_constant_override("outline_size", 2)
+    b.add_theme_color_override("font_color", Color(1, 1, 1))
+    b.add_theme_color_override("font_pressed_color", Color(0.9, 0.95, 1.0))
     b.focus_mode = Control.FOCUS_NONE
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
@@ -320,10 +349,12 @@ func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_lef
 func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
     var b := Button.new()
     b.text = caption
-    b.size = Vector2(115, 100)
+    b.size = Vector2(138, 124)
     b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     b.position = offset
-    b.add_theme_font_size_override("font_size", 22)
+    b.add_theme_font_size_override("font_size", 25)
+    b.add_theme_color_override("font_color", Color(1, 1, 1))
+    b.add_theme_color_override("font_pressed_color", Color(1.0, 0.92, 0.65))
     b.focus_mode = Control.FOCUS_NONE
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS

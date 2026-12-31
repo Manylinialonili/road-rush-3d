@@ -15,9 +15,6 @@ var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
 var trees: Array[Node3D] = []
 var road_markings: Array[MeshInstance3D] = []
-var ramps: Array[Node3D] = []
-var jump_height := 0.0
-var jump_velocity := 0.0
 var road_material: ShaderMaterial
 var road_scroll_offset := 0.0
 var sway_clock := 0.0
@@ -76,18 +73,26 @@ uniform float road_scroll = 0.0;
 void fragment() {
     vec2 uv = UV;
     uv.y += road_scroll;
-    // Broad, subtle worn patches plus fine asphalt aggregate.
-    float broad = noise(uv * vec2(18.0, 150.0));
-    float mid = noise(uv * vec2(150.0, 900.0));
-    float fine = hash(floor(uv * vec2(1100.0, 2200.0)));
-    float speckle = smoothstep(0.76, 0.98, fine);
-    float variation = (broad - 0.5) * 0.075
-                    + (mid - 0.5) * 0.055
-                    + (fine - 0.5) * 0.065
-                    - speckle * 0.018;
-    vec3 base = vec3(0.075, 0.083, 0.092);
-    ALBEDO = clamp(base + vec3(variation), vec3(0.025), vec3(0.19));
-    ROUGHNESS = 0.98;
+    vec2 p = uv * vec2(1.0, 8.0);
+    float large_grain = noise(p * vec2(9.0, 15.0));
+    float patch_noise = noise(p * vec2(3.2, 5.5));
+    float aggregate = noise(p * vec2(150.0, 330.0));
+    float micro = hash(floor(p * vec2(950.0, 1800.0)));
+    float pits = smoothstep(0.72, 0.96, micro);
+    float tire_left = exp(-pow((uv.x - 0.34) * 34.0, 2.0));
+    float tire_right = exp(-pow((uv.x - 0.66) * 34.0, 2.0));
+    float tire_wear = (tire_left + tire_right) * 0.018;
+    float seam = smoothstep(0.985, 0.998, noise(p * vec2(1.7, 28.0)));
+    float variation = (large_grain - 0.5) * 0.055
+                    + (patch_noise - 0.5) * 0.075
+                    + (aggregate - 0.5) * 0.105
+                    - pits * 0.035 - tire_wear - seam * 0.025;
+    vec3 asphalt_dark = vec3(0.045, 0.052, 0.061);
+    vec3 asphalt_light = vec3(0.105, 0.112, 0.119);
+    vec3 base = mix(asphalt_dark, asphalt_light, patch_noise * 0.55 + 0.2);
+    ALBEDO = clamp(base + vec3(variation), vec3(0.018), vec3(0.22));
+    ROUGHNESS = 0.94 - aggregate * 0.08;
+    METALLIC = 0.015;
 }
 """
     road_material = ShaderMaterial.new()
@@ -103,26 +108,12 @@ void fragment() {
         for x in [-1.6, 1.6]:
             var marking := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
             road_markings.append(marking)
-    _build_ramps()
     for z in range(-180, 24, 12):
         for x in [-8.0, 8.0]:
             var tree := _create_tree()
             tree.position = Vector3(x, 0, z)
             add_child(tree)
             trees.append(tree)
-
-func _build_ramps() -> void:
-    for i in range(3):
-        var ramp := Node3D.new()
-        ramp.position = Vector3(LANES[randi() % LANES.size()], -0.16, -75.0 - float(i) * 70.0)
-        var surface := _box(ramp, Vector3(0, 0.32, 0), Vector3(2.65, 0.22, 5.0), Color(0.95, 0.48, 0.06))
-        surface.rotation.x = 0.16
-        for side in [-1.0, 1.0]:
-            var rail := _box(ramp, Vector3(side * 1.18, 0.48, 0), Vector3(0.16, 0.28, 5.0), Color(0.98, 0.82, 0.12))
-            rail.rotation.x = 0.16
-        add_child(ramp)
-        ramp.set_meta("triggered", false)
-        ramps.append(ramp)
 
 func _create_tree() -> Node3D:
     var tree := Node3D.new()
@@ -236,6 +227,36 @@ func _build_vehicle(parent: Node3D, paint: Color, is_player: bool) -> void:
             metal.metallic = 0.8
             hub.material_override = metal
             parent.add_child(hub)
+            var rim_ring := MeshInstance3D.new()
+            var ring_mesh := TorusMesh.new()
+            ring_mesh.inner_radius = 0.105
+            ring_mesh.outer_radius = 0.145
+            rim_ring.mesh = ring_mesh
+            rim_ring.position = Vector3(x * 1.02, 0.28, z)
+            rim_ring.rotation_degrees.y = 90
+            var rim_mat := StandardMaterial3D.new()
+            rim_mat.albedo_color = Color(0.72, 0.76, 0.82)
+            rim_mat.metallic = 0.92
+            rim_mat.roughness = 0.2
+            rim_ring.material_override = rim_mat
+            parent.add_child(rim_ring)
+    _box(parent, Vector3(0, 0.17, -0.42), Vector3(1.66, 0.12, 2.35), paint.darkened(0.18))
+    # Sculpted hood highlights, side skirts, mirrors and rear aero details.
+    var hood_mat := StandardMaterial3D.new()
+    hood_mat.albedo_color = paint.lightened(0.12)
+    hood_mat.metallic = 0.55
+    hood_mat.roughness = 0.24
+    var hood_line := _box(parent, Vector3(0, 0.755, -1.02), Vector3(0.055, 0.018, 0.82), paint.lightened(0.18))
+    hood_line.material_override = hood_mat
+    for side in [-1.0, 1.0]:
+        var skirt := _box(parent, Vector3(side * 0.84, 0.22, 0.0), Vector3(0.12, 0.16, 2.45), Color(0.025, 0.03, 0.04))
+        var mirror := _box(parent, Vector3(side * 0.91, 0.82, -0.48), Vector3(0.28, 0.16, 0.3), paint.darkened(0.12))
+        mirror.rotation.z = side * -0.12
+        var arch_front := _box(parent, Vector3(side * 0.87, 0.36, -1.0), Vector3(0.12, 0.12, 0.82), Color(0.018, 0.02, 0.025))
+        var arch_rear := _box(parent, Vector3(side * 0.87, 0.36, 1.0), Vector3(0.12, 0.12, 0.82), Color(0.018, 0.02, 0.025))
+    var spoiler := _box(parent, Vector3(0, 1.05, 1.38), Vector3(1.55, 0.09, 0.24), Color(0.025, 0.03, 0.04))
+    for side in [-1.0, 1.0]:
+        _box(parent, Vector3(side * 0.48, 0.96, 1.34), Vector3(0.08, 0.22, 0.12), Color(0.035, 0.04, 0.05))
     if is_player:
         _box(parent, Vector3(0, 0.16, 0.05), Vector3(1.45, 0.08, 1.25), Color(0.025, 0.03, 0.04))
 
@@ -348,13 +369,6 @@ func _process(delta: float) -> void:
     else:
         speed = move_toward(speed, 26.0, 7.0 * delta)
     distance += speed * delta * 0.8
-    # A little suspension movement makes the car feel connected to the road.
-    if jump_velocity != 0.0 or jump_height > 0.0:
-        jump_velocity -= 20.0 * delta
-        jump_height = maxf(0.0, jump_height + jump_velocity * delta)
-        if jump_height == 0.0:
-            jump_velocity = 0.0
-    car.position.y = -0.18 + jump_height
     sway_clock += delta
     for tree in trees:
         tree.position.z += speed * delta
@@ -368,17 +382,6 @@ func _process(delta: float) -> void:
         marking.position.z += speed * delta * 0.9
         if marking.position.z > 12.0:
             marking.position.z -= 190.0
-    # Ramps approach with the road flow and launch the car when driven over.
-    for ramp in ramps:
-        ramp.position.z += speed * delta
-        if not ramp.get_meta("triggered", false) and absf(ramp.position.z - car.position.z) < 2.6 and absf(ramp.position.x - car.position.x) < 1.55:
-            ramp.set_meta("triggered", true)
-            if jump_height <= 0.05:
-                jump_velocity = 8.5
-        if ramp.position.z > 18.0:
-            ramp.position.z -= 210.0
-            ramp.position.x = LANES[randi() % LANES.size()]
-            ramp.set_meta("triggered", false)
     spawn_timer -= delta
     if spawn_timer <= 0:
         _spawn_traffic()
@@ -421,8 +424,6 @@ func _reset_game() -> void:
     gas_held = false
     brake_held = false
     sway_clock = 0.0
-    jump_height = 0.0
-    jump_velocity = 0.0
     car.position = Vector3(0, -0.18, 3)
     message_label.text = ""
     var restart: Button = message_label.get_meta("restart_button")

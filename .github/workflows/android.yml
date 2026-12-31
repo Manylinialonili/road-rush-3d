@@ -22,7 +22,7 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;33.0.2" "build-tools;34.0.0"
 
       - name: Install Godot 4.2 and Android export templates
         shell: bash
@@ -48,6 +48,11 @@ jobs:
       - name: Import project resources
         run: |
           "$GODOT_BIN" --headless --editor --path . --quit
+
+      - name: Create Android debug keystore
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -validity 10000 -keyalg RSA -keysize 2048
 
       - name: Export Android APK
         run: |

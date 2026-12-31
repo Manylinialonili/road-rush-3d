@@ -315,6 +315,11 @@ func _process(delta: float) -> void:
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0
+    # Subtle forward-motion cue: keep asphalt fixed, scroll only lane dashes.
+    for marking in road_markings:
+        marking.position.z += speed * delta * 0.9
+        if marking.position.z > 12.0:
+            marking.position.z -= 190.0
     spawn_timer -= delta
     if spawn_timer <= 0:
         _spawn_traffic()

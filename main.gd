@@ -1,7 +1,7 @@
 extends Node3D
 
 const ROAD_LENGTH := 180.0
-const LANES := [-3.2, 0.0, 3.2]
+const LANES := [-4.25, 0.0, 4.25]
 var car: CharacterBody3D
 var camera: Camera3D
 var left_held := false
@@ -16,8 +16,10 @@ var traffic: Array[Node3D] = []
 var trees: Array[Node3D] = []
 var road_markings: Array[MeshInstance3D] = []
 var road_material: ShaderMaterial
+var grass_material: ShaderMaterial
 var road_scroll_offset := 0.0
 var sway_clock := 0.0
+var active_touches: Dictionary = {}
 var score_label: Label
 var message_label: Label
 
@@ -56,24 +58,26 @@ func _build_world() -> void:
     sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
     add_child(sun)
 
-    _box(self, Vector3(0, -0.68, -75), Vector3(42, 0.5, 210), Color(0.12, 0.42, 0.16))
+    _box(self, Vector3(0, -0.68, -75), Vector3(50, 0.5, 210), Color(0.12, 0.42, 0.16))
     # Procedural grass with several scales of color and blade-like variation.
     var grass := MeshInstance3D.new()
     var grass_mesh := PlaneMesh.new()
-    grass_mesh.size = Vector2(42.0, 210.0)
+    grass_mesh.size = Vector2(50.0, 210.0)
     grass.mesh = grass_mesh
     grass.position = Vector3(0, -0.414, -75)
     var grass_shader := Shader.new()
     grass_shader.code = """
 shader_type spatial;
 render_mode cull_disabled;
+uniform float grass_scroll = 0.0;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p) {
     vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
     return mix(mix(hash(i),hash(i+vec2(1.0,0.0)),f.x),mix(hash(i+vec2(0.0,1.0)),hash(i+vec2(1.0,1.0)),f.x),f.y);
 }
 void fragment() {
-    vec2 p=UV*vec2(34.0,180.0);
+    vec2 uv = UV + vec2(0.0, grass_scroll);
+    vec2 p=uv*vec2(34.0,180.0);
     float broad=noise(p*0.22);
     float patches=noise(p*1.7);
     float blades=hash(floor(p*vec2(95.0,260.0)));
@@ -85,15 +89,16 @@ void fragment() {
 """
     var grass_mat := ShaderMaterial.new()
     grass_mat.shader = grass_shader
+    grass_material = grass_mat
     grass.material_override = grass_mat
     add_child(grass)
-    _box(self, Vector3(0, -0.34, -75), Vector3(10, 0.15, 210), Color(0.12, 0.13, 0.15))
+    _box(self, Vector3(0, -0.34, -75), Vector3(13.5, 0.15, 210), Color(0.12, 0.13, 0.15))
     for side in [-1.0, 1.0]:
-        _box(self, Vector3(side * 5.35, -0.37, -75), Vector3(0.7, 0.12, 210), Color(0.24, 0.22, 0.17))
-        _box(self, Vector3(side * 5.85, -0.36, -75), Vector3(0.08, 0.10, 210), Color(0.48, 0.43, 0.31))
+        _box(self, Vector3(side * 7.05, -0.37, -75), Vector3(0.7, 0.12, 210), Color(0.24, 0.22, 0.17))
+        _box(self, Vector3(side * 7.65, -0.36, -75), Vector3(0.08, 0.10, 210), Color(0.48, 0.43, 0.31))
     var asphalt := MeshInstance3D.new()
     var road_mesh := PlaneMesh.new()
-    road_mesh.size = Vector2(10.0, 210.0)
+    road_mesh.size = Vector2(13.5, 210.0)
     asphalt.mesh = road_mesh
     asphalt.position = Vector3(0, -0.255, -75)
     var road_shader := Shader.new()
@@ -152,17 +157,17 @@ void fragment() {
     road_material.shader = road_shader
     asphalt.material_override = road_material
     add_child(asphalt)
-    for x in [-4.75, 4.75]:
+    for x in [-6.55, 6.55]:
         _box(self, Vector3(x, -0.12, -75), Vector3(0.12, 0.18, 210), Color(0.92, 0.9, 0.78))
         _box(self, Vector3(x * 1.12, -0.10, -75), Vector3(0.65, 0.12, 210), Color(0.32, 0.31, 0.28))
-    for x in [-5.0, 5.0]:
+    for x in [-6.75, 6.75]:
         _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
     for z in range(-175, 10, 10):
-        for x in [-1.6, 1.6]:
+        for x in [-2.15, 2.15]:
             var marking := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
             road_markings.append(marking)
     for z in range(-180, 24, 12):
-        for x in [-8.0, 8.0]:
+        for x in [-9.8, 9.8]:
             var tree := _create_tree()
             tree.position = Vector3(x, 0, z)
             add_child(tree)
@@ -445,6 +450,31 @@ func _spawn_traffic() -> void:
     obstacle.set_meta("traffic_speed", randf_range(20.0, 34.0))
     traffic.append(obstacle)
 
+func _input(event: InputEvent) -> void:
+    # Independent finger tracking allows steering and pedals to be held together.
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            var size := get_viewport().get_visible_rect().size
+            var p: Vector2 = event.position
+            if p.y >= size.y * 0.68:
+                var action := ""
+                if p.x < size.x * 0.44:
+                    action = "left" if p.x < size.x * 0.22 else "right"
+                elif p.x > size.x * 0.56:
+                    action = "gas" if p.x < size.x * 0.78 else "brake"
+                if action != "":
+                    active_touches[event.index] = action
+                    _refresh_touch_controls()
+        else:
+            active_touches.erase(event.index)
+            _refresh_touch_controls()
+
+func _refresh_touch_controls() -> void:
+    left_held = active_touches.values().has("left")
+    right_held = active_touches.values().has("right")
+    gas_held = active_touches.values().has("gas")
+    brake_held = active_touches.values().has("brake")
+
 func _process(delta: float) -> void:
     if game_over:
         return
@@ -466,6 +496,7 @@ func _process(delta: float) -> void:
     # Scroll the asphalt texture as well as lane dashes to make the road feel like it flows beneath the car.
     road_scroll_offset = fposmod(road_scroll_offset + speed * delta / ROAD_LENGTH, 1.0)
     road_material.set_shader_parameter("road_scroll", road_scroll_offset)
+    grass_material.set_shader_parameter("grass_scroll", road_scroll_offset * 0.72)
     for marking in road_markings:
         marking.position.z += speed * delta * 0.9
         if marking.position.z > 12.0:
@@ -479,7 +510,7 @@ func _process(delta: float) -> void:
         steer -= 1.0
     if right_held or Input.is_action_pressed("ui_right"):
         steer += 1.0
-    car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
+    car.position.x = clampf(car.position.x + steer * 12.0 * delta, -5.7, 5.7)
     for obstacle in traffic.duplicate():
         # Traffic travels forward independently in world space; relative motion depends on player speed.
         var traffic_speed: float = obstacle.get_meta("traffic_speed", 26.0)
@@ -507,6 +538,7 @@ func _reset_game() -> void:
     speed = 0.0
     spawn_timer = 0.8
     game_over = false
+    active_touches.clear()
     left_held = false
     right_held = false
     gas_held = false

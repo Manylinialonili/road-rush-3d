@@ -16,6 +16,7 @@ var traffic: Array[Node3D] = []
 var trees: Array[Node3D] = []
 var road_markings: Array[MeshInstance3D] = []
 var road_material: ShaderMaterial
+var road_scroll_offset := 0.0
 var sway_clock := 0.0
 var score_label: Label
 var message_label: Label
@@ -68,8 +69,10 @@ float noise(vec2 p) {
     float d = hash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+uniform float road_scroll = 0.0;
 void fragment() {
     vec2 uv = UV;
+    uv.y += road_scroll;
     // Broad, subtle worn patches plus fine asphalt aggregate.
     float broad = noise(uv * vec2(18.0, 150.0));
     float mid = noise(uv * vec2(150.0, 900.0));
@@ -333,7 +336,9 @@ func _process(delta: float) -> void:
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0
-    # Subtle forward-motion cue: keep asphalt fixed, scroll only lane dashes.
+    # Scroll the asphalt texture as well as lane dashes to make the road feel like it flows beneath the car.
+    road_scroll_offset = fposmod(road_scroll_offset + speed * delta / ROAD_LENGTH, 1.0)
+    road_material.set_shader_parameter("road_scroll", road_scroll_offset)
     for marking in road_markings:
         marking.position.z += speed * delta * 0.9
         if marking.position.z > 12.0:

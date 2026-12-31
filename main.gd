@@ -1,0 +1,190 @@
+extends Node3D
+
+const ROAD_LENGTH := 180.0
+const LANES := [-3.2, 0.0, 3.2]
+var car: CharacterBody3D
+var camera: Camera3D
+var left_held := false
+var right_held := false
+var speed := 26.0
+var distance := 0.0
+var game_over := false
+var spawn_timer := 0.0
+var traffic: Array[Node3D] = []
+var score_label: Label
+var message_label: Label
+
+func _ready() -> void:
+    _build_world()
+    _build_car()
+    _build_ui()
+    _reset_game()
+
+func _build_world() -> void:
+    var env := WorldEnvironment.new()
+    var e := Environment.new()
+    e.background_mode = Environment.BG_SKY
+    e.sky = Sky.new()
+    e.sky.sky_material = ProceduralSkyMaterial.new()
+    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    e.ambient_light_color = Color(0.65, 0.72, 0.82)
+    e.ambient_light_energy = 0.8
+    env.environment = e
+    add_child(env)
+
+    var sun := DirectionalLight3D.new()
+    sun.rotation_degrees = Vector3(-48, -25, 0)
+    sun.light_energy = 1.25
+    add_child(sun)
+
+    _box(self, Vector3(0, -0.65, -75), Vector3(13, 0.5, 210), Color(0.12, 0.48, 0.19))
+    _box(self, Vector3(0, -0.32, -75), Vector3(10, 0.15, 210), Color(0.16, 0.17, 0.19))
+    for x in [-5.0, 5.0]:
+        _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
+    for z in range(-175, 10, 10):
+        _box(self, Vector3(-1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+        _box(self, Vector3(1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+    for z in range(-180, 15, 12):
+        for x in [-8.0, 8.0]:
+            var tree := Node3D.new()
+            tree.position = Vector3(x, 0, z)
+            add_child(tree)
+            _box(tree, Vector3(0, 1.0, 0), Vector3(0.5, 2.0, 0.5), Color(0.32, 0.19, 0.1))
+            _box(tree, Vector3(0, 2.7, 0), Vector3(2.0, 2.2, 2.0), Color(0.08, 0.38, 0.16))
+
+func _build_car() -> void:
+    car = CharacterBody3D.new()
+    car.position = Vector3(0, 0.35, 3)
+    add_child(car)
+    _box(car, Vector3(0, 0.35, 0), Vector3(1.65, 0.65, 3.0), Color(0.08, 0.42, 0.95))
+    _box(car, Vector3(0, 0.88, -0.15), Vector3(1.25, 0.55, 1.35), Color(0.12, 0.2, 0.28))
+    for x in [-0.92, 0.92]:
+        for z in [-0.95, 0.95]:
+            _box(car, Vector3(x, 0.18, z), Vector3(0.28, 0.48, 0.55), Color(0.025, 0.025, 0.03))
+    camera = Camera3D.new()
+    camera.position = Vector3(0, 5.2, 10.5)
+    camera.rotation_degrees = Vector3(-19, 0, 0)
+    camera.current = true
+    car.add_child(camera)
+
+func _build_ui() -> void:
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    var panel := Control.new()
+    panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    layer.add_child(panel)
+
+    score_label = Label.new()
+    score_label.position = Vector2(28, 22)
+    score_label.add_theme_font_size_override("font_size", 32)
+    score_label.add_theme_color_override("font_color", Color.WHITE)
+    panel.add_child(score_label)
+
+    message_label = Label.new()
+    message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    message_label.position = Vector2(-220, -85)
+    message_label.size = Vector2(440, 170)
+    message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    message_label.add_theme_font_size_override("font_size", 38)
+    message_label.add_theme_color_override("font_color", Color.WHITE)
+    panel.add_child(message_label)
+
+    _make_hold_button(panel, "◀", Vector2(35, -145), true)
+    _make_hold_button(panel, "▶", Vector2(175, -145), false)
+    var restart := Button.new()
+    restart.text = "ЗАНОВО"
+    restart.position = Vector2(-105, 25)
+    restart.size = Vector2(210, 62)
+    restart.set_anchors_preset(Control.PRESET_CENTER)
+    restart.add_theme_font_size_override("font_size", 24)
+    restart.pressed.connect(_reset_game)
+    panel.add_child(restart)
+    restart.visible = false
+    message_label.set_meta("restart_button", restart)
+
+func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_left: bool) -> void:
+    var b := Button.new()
+    b.text = caption
+    b.size = Vector2(115, 100)
+    b.position = Vector2(offset.x, 0)
+    b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+    b.position = offset
+    b.add_theme_font_size_override("font_size", 42)
+    if is_left:
+        b.button_down.connect(func(): left_held = true)
+        b.button_up.connect(func(): left_held = false)
+    else:
+        b.button_down.connect(func(): right_held = true)
+        b.button_up.connect(func(): right_held = false)
+    parent.add_child(b)
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    var mi := MeshInstance3D.new()
+    mi.mesh = mesh
+    mi.position = pos
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = color
+    mat.roughness = 0.85
+    mi.material_override = mat
+    parent.add_child(mi)
+    return mi
+
+func _spawn_traffic() -> void:
+    var obstacle := Node3D.new()
+    obstacle.position = Vector3(LANES[randi() % LANES.size()], 0.0, -115.0)
+    add_child(obstacle)
+    var paint := [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
+    _box(obstacle, Vector3(0, 0.75, 0), Vector3(1.7, 1.25, 3.0), paint)
+    _box(obstacle, Vector3(0, 1.35, -0.1), Vector3(1.2, 0.55, 1.35), Color(0.12, 0.18, 0.22))
+    traffic.append(obstacle)
+
+func _process(delta: float) -> void:
+    if game_over:
+        return
+    distance += speed * delta
+    spawn_timer -= delta
+    if spawn_timer <= 0:
+        _spawn_traffic()
+        spawn_timer = maxf(0.72, 1.5 - distance / 1800.0)
+    var steer := 0.0
+    if left_held or Input.is_action_pressed("ui_left"):
+        steer -= 1.0
+    if right_held or Input.is_action_pressed("ui_right"):
+        steer += 1.0
+    car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
+    for obstacle in traffic.duplicate():
+        obstacle.position.z += speed * delta
+        if obstacle.position.z > 13:
+            traffic.erase(obstacle)
+            obstacle.queue_free()
+            continue
+        if absf(obstacle.position.z - car.position.z) < 2.2 and absf(obstacle.position.x - car.position.x) < 1.35:
+            _end_game()
+            return
+    score_label.text = "ДИСТАНЦИЯ  %05d м    СКОРОСТЬ  %d" % [int(distance), int(speed * 6)]
+    speed = minf(38.0, 26.0 + distance / 500.0)
+
+func _end_game() -> void:
+    game_over = true
+    message_label.text = "АВАРИЯ!\nДистанция: %d м" % int(distance)
+    var restart: Button = message_label.get_meta("restart_button")
+    restart.visible = true
+
+func _reset_game() -> void:
+    for obstacle in traffic:
+        obstacle.queue_free()
+    traffic.clear()
+    distance = 0.0
+    speed = 26.0
+    spawn_timer = 0.8
+    game_over = false
+    left_held = false
+    right_held = false
+    car.position = Vector3(0, 0.35, 3)
+    message_label.text = ""
+    var restart: Button = message_label.get_meta("restart_button")
+    restart.visible = false
+    score_label.text = "ДИСТАНЦИЯ  00000 м"

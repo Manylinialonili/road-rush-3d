@@ -30,16 +30,41 @@ func _build_world() -> void:
     var e := Environment.new()
     e.background_mode = Environment.BG_SKY
     e.sky = Sky.new()
-    e.sky.sky_material = ProceduralSkyMaterial.new()
-    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color = Color(0.65, 0.72, 0.82)
-    e.ambient_light_energy = 0.8
+    var sky_mat := ProceduralSkyMaterial.new()
+    sky_mat.sky_top_color = Color(0.12, 0.28, 0.52)
+    sky_mat.sky_horizon_color = Color(0.68, 0.78, 0.9)
+    sky_mat.ground_bottom_color = Color(0.12, 0.14, 0.16)
+    sky_mat.ground_horizon_color = Color(0.48, 0.53, 0.57)
+    sky_mat.sun_angle_max = 18.0
+    sky_mat.sun_curve = 0.18
+    e.sky.sky_material = sky_mat
+    e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+    e.ambient_light_energy = 0.72
+    e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    e.tonemap_exposure = 1.05
+    e.tonemap_white = 5.0
+    e.glow_enabled = true
+    e.glow_intensity = 0.35
+    e.glow_strength = 0.8
+    e.ssao_enabled = true
+    e.ssao_radius = 1.2
+    e.ssao_intensity = 1.1
+    e.fog_enabled = true
+    e.fog_light_color = Color(0.68, 0.76, 0.86)
+    e.fog_density = 0.0018
     env.environment = e
     add_child(env)
 
     var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-48, -25, 0)
-    sun.light_energy = 1.25
+    sun.rotation_degrees = Vector3(-38, -28, 0)
+    sun.light_color = Color(1.0, 0.91, 0.78)
+    sun.light_energy = 1.45
+    sun.shadow_enabled = true
+    sun.directional_shadow_max_distance = 90.0
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+    sun.directional_shadow_split_1 = 0.12
+    sun.directional_shadow_split_2 = 0.32
+    sun.directional_shadow_split_3 = 0.62
     add_child(sun)
 
     _box(self, Vector3(0, -0.68, -75), Vector3(42, 0.5, 210), Color(0.12, 0.42, 0.16))
@@ -55,7 +80,7 @@ shader_type spatial;
 render_mode cull_disabled;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void fragment() {
-    vec2 p = UV * vec2(12.0, 240.0);
+    vec2 flowing_uv = UV;\n    flowing_uv.y += TIME * 0.11;\n    vec2 p = flowing_uv * vec2(12.0, 240.0);
     float n = hash(floor(p * 2.0)) * 0.10 + hash(floor(p * 0.35)) * 0.08;
     float grain = hash(floor(UV * vec2(900.0, 1800.0))) * 0.055;
     vec3 asphalt = vec3(0.105, 0.115, 0.13) + n + grain;
@@ -107,7 +132,7 @@ func _build_vehicle(parent: Node3D, paint: Color, is_player: bool) -> void:
     var glass := StandardMaterial3D.new()
     glass.albedo_color = Color(0.035, 0.12, 0.19)
     glass.metallic = 0.25
-    glass.roughness = 0.16
+    glass.roughness = 0.1
     var windshield := _box(parent, Vector3(0, 0.88, -0.94), Vector3(1.16, 0.39, 0.055), Color.WHITE)
     windshield.material_override = glass
     var rear_glass := _box(parent, Vector3(0, 0.88, 0.62), Vector3(1.12, 0.36, 0.055), Color.WHITE)

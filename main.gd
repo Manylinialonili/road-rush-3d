@@ -15,6 +15,7 @@ var distance := 0.0
 var game_over := false
 var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
+var moving_scenery: Array[Node3D] = []
 var score_label: Label
 var message_label: Label
 
@@ -72,8 +73,9 @@ void fragment() {
     for x in [-5.0, 5.0]:
         _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
     for z in range(-175, 10, 10):
-        _box(self, Vector3(-1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
-        _box(self, Vector3(1.6, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+        for x in [-1.6, 1.6]:
+            var dash := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+            moving_scenery.append(dash)
     for z in range(-180, 15, 12):
         for x in [-8.0, 8.0]:
             var tree := Node3D.new()
@@ -81,6 +83,7 @@ void fragment() {
             add_child(tree)
             _box(tree, Vector3(0, 1.0, 0), Vector3(0.5, 2.0, 0.5), Color(0.32, 0.19, 0.1))
             _box(tree, Vector3(0, 2.7, 0), Vector3(2.0, 2.2, 2.0), Color(0.08, 0.38, 0.16))
+            moving_scenery.append(tree)
 
 func _build_car() -> void:
     car = CharacterBody3D.new()
@@ -233,6 +236,8 @@ func _spawn_traffic() -> void:
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
+    # Each traffic car gets its own cruising speed, independent of the player's throttle.
+    obstacle.set_meta("traffic_speed", randf_range(12.0, 38.0))
     traffic.append(obstacle)
 
 func _input(event: InputEvent) -> void:
@@ -266,6 +271,13 @@ func _process(delta: float) -> void:
     else:
         speed = move_toward(speed, 26.0, 7.0 * delta)
     distance += speed * delta * 0.8
+
+    # Move road markings and roadside scenery with the player's forward motion.
+    for scenery in moving_scenery:
+        scenery.position.z += speed * delta
+        if scenery.position.z > 18.0:
+            scenery.position.z -= 192.0
+
     spawn_timer -= delta
     if spawn_timer <= 0:
         _spawn_traffic()
@@ -277,7 +289,9 @@ func _process(delta: float) -> void:
         steer += 1.0
     car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
     for obstacle in traffic.duplicate():
-        obstacle.position.z += speed * delta
+        var traffic_speed: float = float(obstacle.get_meta("traffic_speed", 24.0))
+        # Relative movement: player's speed and this traffic car's own speed are separate.
+        obstacle.position.z += (speed - traffic_speed) * delta
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()
@@ -298,6 +312,9 @@ func _reset_game() -> void:
         obstacle.queue_free()
     traffic.clear()
     distance = 0.0
+    for scenery in moving_scenery:
+        if scenery.is_in_group("road_dashes"):
+            pass
     speed = 0.0
     spawn_timer = 0.8
     game_over = false

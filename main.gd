@@ -21,6 +21,8 @@ var road_scroll_offset := 0.0
 var sway_clock := 0.0
 var active_touches: Dictionary = {}
 var touch_buttons: Dictionary = {}
+var steering_angle := 0.0
+var wheel_last_angle := 0.0
 var score_label: Label
 var message_label: Label
 
@@ -354,13 +356,11 @@ func _build_ui() -> void:
     var panel := Control.new()
     panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     layer.add_child(panel)
-
     score_label = Label.new()
     score_label.position = Vector2(28, 22)
     score_label.add_theme_font_size_override("font_size", 32)
     score_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(score_label)
-
     message_label = Label.new()
     message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
     message_label.position = Vector2(-220, -85)
@@ -370,12 +370,9 @@ func _build_ui() -> void:
     message_label.add_theme_font_size_override("font_size", 38)
     message_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(message_label)
-
-    # Four large touch zones stay separated so steering and pedals can be held together.
-    _make_hold_button(panel, "◀", Vector2(24, -154), true)
-    _make_hold_button(panel, "▶", Vector2(174, -154), false)
+    _make_steering_wheel(panel)
     _make_pedal_button(panel, "ГАЗ ▲", Vector2(-306, -154), true)
-    _make_pedal_button(panel, "ТОРМОЗ ▼", Vector2(-156, -154), false)
+    _make_pedal_button(panel, "НАЗАД ▼", Vector2(-156, -154), false)
     var restart := Button.new()
     restart.text = "ЗАНОВО"
     restart.position = Vector2(-105, 25)
@@ -386,6 +383,32 @@ func _build_ui() -> void:
     panel.add_child(restart)
     restart.visible = false
     message_label.set_meta("restart_button", restart)
+
+func _make_steering_wheel(parent: Control) -> void:
+    var wheel := Button.new()
+    wheel.text = "◉"
+    wheel.size = Vector2(176, 176)
+    wheel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+    wheel.position = Vector2(24, -198)
+    _style_touch_button(wheel, Color(0.055, 0.075, 0.11, 0.96), Color(0.12, 0.22, 0.34, 1.0), 86)
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = Color(0.055, 0.075, 0.11, 0.96)
+    normal.corner_radius_top_left = 88
+    normal.corner_radius_top_right = 88
+    normal.corner_radius_bottom_left = 88
+    normal.corner_radius_bottom_right = 88
+    normal.border_width_left = 5
+    normal.border_width_right = 5
+    normal.border_width_top = 5
+    normal.border_width_bottom = 5
+    normal.border_color = Color(0.42, 0.58, 0.76)
+    normal.shadow_color = Color(0, 0, 0, 0.4)
+    normal.shadow_size = 8
+    wheel.add_theme_stylebox_override("normal", normal)
+    wheel.add_theme_stylebox_override("hover", normal)
+    wheel.add_theme_stylebox_override("pressed", normal)
+    parent.add_child(wheel)
+    touch_buttons["wheel"] = wheel
 
 func _style_touch_button(b: Button, base: Color, pressed: Color, font_size: int) -> void:
     b.add_theme_font_size_override("font_size", font_size)
@@ -466,7 +489,6 @@ func _spawn_traffic() -> void:
     traffic.append(obstacle)
 
 func _input(event: InputEvent) -> void:
-    # Match each finger to the actual visible button rectangle, not guessed screen percentages.
     if event is InputEventScreenTouch:
         if event.pressed:
             var p: Vector2 = event.position
@@ -474,15 +496,26 @@ func _input(event: InputEvent) -> void:
                 var button: Button = touch_buttons[action]
                 if button.visible and button.get_global_rect().has_point(p):
                     active_touches[event.index] = action
+                    if action == "wheel":
+                        wheel_last_angle = (p - button.get_global_rect().get_center()).angle()
                     _refresh_touch_controls()
                     break
         else:
             active_touches.erase(event.index)
             _refresh_touch_controls()
+    elif event is InputEventScreenDrag:
+        if active_touches.get(event.index, "") == "wheel":
+            var wheel: Button = touch_buttons["wheel"]
+            var center: Vector2 = wheel.get_global_rect().get_center()
+            var current_angle: float = (event.position - center).angle()
+            var angle_delta: float = wrapf(current_angle - wheel_last_angle, -PI, PI)
+            steering_angle = wrapf(steering_angle + angle_delta, -TAU, TAU)
+            wheel_last_angle = current_angle
+            wheel.rotation = steering_angle
 
 func _refresh_touch_controls() -> void:
-    left_held = active_touches.values().has("left")
-    right_held = active_touches.values().has("right")
+    left_held = false
+    right_held = false
     gas_held = active_touches.values().has("gas")
     brake_held = active_touches.values().has("brake")
 
@@ -490,21 +523,27 @@ func _process(delta: float) -> void:
     if game_over:
         return
     var accelerating := gas_held or Input.is_action_pressed("ui_up")
-    var braking := brake_held or Input.is_action_pressed("ui_down")
+    var reversing := brake_held or Input.is_action_pressed("ui_down")
     if accelerating:
-        speed = minf(58.0, speed + 34.0 * delta)
-    elif braking:
-        speed = maxf(0.0, speed - 52.0 * delta)
+        speed = move_toward(speed, 58.0, 34.0 * delta)
+    elif reversing:
+        if speed > 0.0:
+            speed = move_toward(speed, 0.0, 58.0 * delta)
+        else:
+            speed = move_toward(speed, -24.0, 22.0 * delta)
     else:
-        speed = move_toward(speed, 26.0, 7.0 * delta)
-    distance += speed * delta * 0.8
+        speed = move_toward(speed, 0.0, 5.0 * delta)
+    car.rotation.y = steering_angle
+    car.position.x = clampf(car.position.x + sin(steering_angle) * speed * delta, -5.7, 5.7)
+    distance += maxf(speed, 0.0) * delta * 0.8
     sway_clock += delta
     for tree in trees:
         tree.position.z += speed * delta
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0
-    # Scroll the asphalt texture as well as lane dashes to make the road feel like it flows beneath the car.
+        elif tree.position.z < -190.0:
+            tree.position.z += 204.0
     road_scroll_offset = fposmod(road_scroll_offset + speed * delta / ROAD_LENGTH, 1.0)
     road_material.set_shader_parameter("road_scroll", road_scroll_offset)
     grass_material.set_shader_parameter("grass_scroll", road_scroll_offset * 0.72)
@@ -512,28 +551,23 @@ func _process(delta: float) -> void:
         marking.position.z += speed * delta * 0.9
         if marking.position.z > 12.0:
             marking.position.z -= 190.0
+        elif marking.position.z < -190.0:
+            marking.position.z += 190.0
     spawn_timer -= delta
-    if spawn_timer <= 0:
+    if spawn_timer <= 0.0 and speed > 2.0:
         _spawn_traffic()
         spawn_timer = maxf(0.72, 1.5 - distance / 1800.0)
-    var steer := 0.0
-    if left_held or Input.is_action_pressed("ui_left"):
-        steer -= 1.0
-    if right_held or Input.is_action_pressed("ui_right"):
-        steer += 1.0
-    car.position.x = clampf(car.position.x + steer * 12.0 * delta, -5.7, 5.7)
     for obstacle in traffic.duplicate():
-        # Traffic travels forward independently in world space; relative motion depends on player speed.
         var traffic_speed: float = obstacle.get_meta("traffic_speed", 26.0)
         obstacle.position.z += (speed - traffic_speed) * delta
-        if obstacle.position.z > 13:
+        if obstacle.position.z > 13.0 or obstacle.position.z < -190.0:
             traffic.erase(obstacle)
             obstacle.queue_free()
             continue
         if absf(obstacle.position.z - car.position.z) < 2.2 and absf(obstacle.position.x - car.position.x) < 1.35:
             _end_game()
             return
-    score_label.text = "ДИСТАНЦИЯ  %05d м    СКОРОСТЬ  %d" % [int(distance), int(speed * 6)]
+    score_label.text = "ДИСТАНЦИЯ  %05d м    СКОРОСТЬ  %d" % [int(distance), int(absf(speed) * 6)]
 
 func _end_game() -> void:
     game_over = true
@@ -555,7 +589,11 @@ func _reset_game() -> void:
     gas_held = false
     brake_held = false
     sway_clock = 0.0
+    steering_angle = 0.0
+    if touch_buttons.has("wheel"):
+        (touch_buttons["wheel"] as Button).rotation = 0.0
     car.position = Vector3(0, -0.18, 3)
+    car.rotation = Vector3.ZERO
     message_label.text = ""
     var restart: Button = message_label.get_meta("restart_button")
     restart.visible = false

@@ -8,6 +8,8 @@ var left_held := false
 var right_held := false
 var gas_held := false
 var brake_held := false
+var active_touches: Dictionary = {}
+var touch_buttons: Dictionary = {}
 var speed := 0.0
 var distance := 0.0
 var game_over := false
@@ -199,13 +201,8 @@ func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_lef
     b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
     b.position = offset
     b.add_theme_font_size_override("font_size", 42)
-    if is_left:
-        b.button_down.connect(func(): left_held = true)
-        b.button_up.connect(func(): left_held = false)
-    else:
-        b.button_down.connect(func(): right_held = true)
-        b.button_up.connect(func(): right_held = false)
     parent.add_child(b)
+    touch_buttons["left" if is_left else "right"] = b
 
 func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
     var b := Button.new()
@@ -214,13 +211,8 @@ func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_ga
     b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     b.position = offset
     b.add_theme_font_size_override("font_size", 22)
-    if is_gas:
-        b.button_down.connect(func(): gas_held = true)
-        b.button_up.connect(func(): gas_held = false)
-    else:
-        b.button_down.connect(func(): brake_held = true)
-        b.button_up.connect(func(): brake_held = false)
     parent.add_child(b)
+    touch_buttons["gas" if is_gas else "brake"] = b
 
 func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
     var mesh := BoxMesh.new()
@@ -242,6 +234,27 @@ func _spawn_traffic() -> void:
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
     traffic.append(obstacle)
+
+func _input(event: InputEvent) -> void:
+    # Track each finger independently so several touch buttons can be held together.
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            var point: Vector2 = event.position
+            for action in touch_buttons:
+                var button: Button = touch_buttons[action]
+                if button.visible and button.get_global_rect().has_point(point):
+                    active_touches[event.index] = action
+                    _refresh_touch_controls()
+                    break
+        else:
+            active_touches.erase(event.index)
+            _refresh_touch_controls()
+
+func _refresh_touch_controls() -> void:
+    left_held = active_touches.values().has("left")
+    right_held = active_touches.values().has("right")
+    gas_held = active_touches.values().has("gas")
+    brake_held = active_touches.values().has("brake")
 
 func _process(delta: float) -> void:
     if game_over:
@@ -288,6 +301,7 @@ func _reset_game() -> void:
     speed = 0.0
     spawn_timer = 0.8
     game_over = false
+    active_touches.clear()
     left_held = false
     right_held = false
     gas_held = false

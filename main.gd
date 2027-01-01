@@ -2,6 +2,10 @@ extends Node3D
 
 const ROAD_LENGTH := 180.0
 const LANES := [-4.25, 0.0, 4.25]
+const CURVE_AMPLITUDE := 3.2
+func road_curve(z: float) -> float:
+    return sin((z + 18.0) * 0.012) * CURVE_AMPLITUDE + sin((z - 52.0) * 0.006) * 1.15
+
 var car: CharacterBody3D
 var camera: Camera3D
 var left_held := false
@@ -105,6 +109,7 @@ void fragment() {
     var asphalt := MeshInstance3D.new()
     var road_mesh := PlaneMesh.new()
     road_mesh.size = Vector2(13.5, 210.0)
+    road_mesh.subdivide_depth = 180
     asphalt.mesh = road_mesh
     asphalt.position = Vector3(0, -0.255, -75)
     var road_shader := Shader.new()
@@ -126,6 +131,10 @@ float noise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 uniform float road_scroll = 0.0;
+void vertex() {
+    float z = VERTEX.z - 75.0;
+    VERTEX.x += sin((z + 18.0) * 0.012) * 3.2 + sin((z - 52.0) * 0.006) * 1.15;
+}
 void fragment() {
     vec2 uv = UV;
     uv.y += road_scroll;
@@ -163,19 +172,21 @@ void fragment() {
     road_material.shader = road_shader
     asphalt.material_override = road_material
     add_child(asphalt)
-    for x in [-6.55, 6.55]:
-        _box(self, Vector3(x, -0.12, -75), Vector3(0.12, 0.18, 210), Color(0.92, 0.9, 0.78))
-        _box(self, Vector3(x * 1.12, -0.10, -75), Vector3(0.65, 0.12, 210), Color(0.32, 0.31, 0.28))
-    for x in [-6.75, 6.75]:
-        _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
+    for z in range(-180, 15, 5):
+        var bend := road_curve(float(z))
+        for side in [-1.0, 1.0]:
+            var edge := _box(self, Vector3(bend + side * 6.55, -0.12, z), Vector3(0.12, 0.18, 5.2), Color(0.92, 0.9, 0.78))
+            edge.rotation.y = -atan((road_curve(float(z + 2)) - road_curve(float(z - 2))) / 4.0)
+            var shoulder := _box(self, Vector3(bend + side * 7.05, -0.10, z), Vector3(0.65, 0.12, 5.2), Color(0.32, 0.31, 0.28))
+            shoulder.rotation.y = edge.rotation.y
     for z in range(-175, 10, 10):
         for x in [-2.15, 2.15]:
-            var marking := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+            var marking := _box(self, Vector3(road_curve(float(z)) + x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
             road_markings.append(marking)
     for z in range(-180, 24, 12):
         for x in [-9.8, 9.8]:
             var tree := _create_tree()
-            tree.position = Vector3(x, 0, z)
+            tree.position = Vector3(road_curve(float(z)) + x, 0, z)
             add_child(tree)
             trees.append(tree)
 
@@ -521,7 +532,7 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInst
 
 func _spawn_traffic() -> void:
     var obstacle := Node3D.new()
-    obstacle.position = Vector3(LANES[randi() % LANES.size()], -0.18, -115.0)
+    obstacle.position = Vector3(road_curve(-115.0) + LANES[randi() % LANES.size()], -0.18, -115.0)
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
@@ -597,6 +608,7 @@ func _process(delta: float) -> void:
     sway_clock += delta
     for tree in trees:
         tree.position.z += speed * delta
+        tree.position.x = road_curve(tree.position.z) + signf(tree.position.x - road_curve(tree.position.z)) * 9.8
         tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
         if tree.position.z > 18.0:
             tree.position.z -= 204.0
@@ -607,6 +619,8 @@ func _process(delta: float) -> void:
     grass_material.set_shader_parameter("grass_scroll", road_scroll_offset * 0.72)
     for marking in road_markings:
         marking.position.z += speed * delta * 0.9
+        var lane_x := -2.15 if marking.position.x < road_curve(marking.position.z) else 2.15
+        marking.position.x = road_curve(marking.position.z) + lane_x
         if marking.position.z > 12.0:
             marking.position.z -= 190.0
         elif marking.position.z < -190.0:
@@ -618,6 +632,8 @@ func _process(delta: float) -> void:
     for obstacle in traffic.duplicate():
         var traffic_speed: float = obstacle.get_meta("traffic_speed", 26.0)
         obstacle.position.z += (speed - traffic_speed) * delta
+        var obstacle_lane := obstacle.position.x - road_curve(obstacle.position.z - (speed - traffic_speed) * delta)
+        obstacle.position.x = road_curve(obstacle.position.z) + clampf(obstacle_lane, -4.25, 4.25)
         if obstacle.position.z > 13.0 or obstacle.position.z < -190.0:
             traffic.erase(obstacle)
             obstacle.queue_free()

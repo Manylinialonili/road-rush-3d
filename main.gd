@@ -8,8 +8,6 @@ func road_curve(_z: float) -> float:
 
 var car: CharacterBody3D
 var camera: Camera3D
-var left_held := false
-var right_held := false
 var gas_held := false
 var brake_held := false
 var speed := 0.0
@@ -25,11 +23,6 @@ var road_scroll_offset := 0.0
 var sway_clock := 0.0
 var active_touches: Dictionary = {}
 var touch_buttons: Dictionary = {}
-var steering_angle := 0.0
-var steering_input := 0.0
-var lateral_velocity := 0.0
-var wheel_center := Vector2.ZERO
-var wheel_knob: Button
 var score_label: Label
 var message_label: Label
 
@@ -285,9 +278,6 @@ func _build_ui() -> void:
     message_label.add_theme_font_size_override("font_size", 38)
     message_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(message_label)
-    _make_steering_wheel(panel)
-    _make_hold_button(panel, "◀", Vector2(20, -154), true)
-    _make_hold_button(panel, "▶", Vector2(186, -154), false)
     _make_pedal_button(panel, "ГАЗ ▲", Vector2(-306, -154), true)
     _make_pedal_button(panel, "НАЗАД ▼", Vector2(-156, -154), false)
     var restart := Button.new()
@@ -300,69 +290,6 @@ func _build_ui() -> void:
     panel.add_child(restart)
     restart.visible = false
     message_label.set_meta("restart_button", restart)
-
-func _make_steering_wheel(parent: Control) -> void:
-    var wheel := Button.new()
-    wheel.text = ""
-    wheel.size = Vector2(184, 184)
-    wheel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-    wheel.position = Vector2(20, -204)
-    wheel_center = wheel.size * 0.5
-    _style_touch_button(wheel, Color(0.045, 0.065, 0.09, 0.94), Color(0.045, 0.065, 0.09, 0.94), 24)
-    var rim := StyleBoxFlat.new()
-    rim.bg_color = Color(0.045, 0.065, 0.09, 0.94)
-    rim.corner_radius_top_left = 92
-    rim.corner_radius_top_right = 92
-    rim.corner_radius_bottom_left = 92
-    rim.corner_radius_bottom_right = 92
-    rim.border_width_left = 7
-    rim.border_width_right = 7
-    rim.border_width_top = 7
-    rim.border_width_bottom = 7
-    rim.border_color = Color(0.36, 0.48, 0.60)
-    wheel.add_theme_stylebox_override("normal", rim)
-    wheel.add_theme_stylebox_override("hover", rim)
-    wheel.add_theme_stylebox_override("pressed", rim)
-    wheel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    parent.add_child(wheel)
-    var hub := Panel.new()
-    hub.size = Vector2(62, 62)
-    hub.position = wheel_center - hub.size * 0.5
-    var hub_style := StyleBoxFlat.new()
-    hub_style.bg_color = Color(0.16, 0.22, 0.30, 1.0)
-    hub_style.corner_radius_top_left = 31
-    hub_style.corner_radius_top_right = 31
-    hub_style.corner_radius_bottom_left = 31
-    hub_style.corner_radius_bottom_right = 31
-    hub_style.border_width_left = 3
-    hub_style.border_width_right = 3
-    hub_style.border_width_top = 3
-    hub_style.border_width_bottom = 3
-    hub_style.border_color = Color(0.62, 0.72, 0.82)
-    hub.add_theme_stylebox_override("panel", hub_style)
-    hub.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    wheel.add_child(hub)
-    wheel_knob = Button.new()
-    wheel_knob.text = ""
-    wheel_knob.size = Vector2(34, 34)
-    wheel_knob.position = wheel_center - wheel_knob.size * 0.5
-    var knob_style := StyleBoxFlat.new()
-    knob_style.bg_color = Color(0.75, 0.82, 0.90)
-    knob_style.corner_radius_top_left = 17
-    knob_style.corner_radius_top_right = 17
-    knob_style.corner_radius_bottom_left = 17
-    knob_style.corner_radius_bottom_right = 17
-    knob_style.border_width_left = 2
-    knob_style.border_width_right = 2
-    knob_style.border_width_top = 2
-    knob_style.border_width_bottom = 2
-    knob_style.border_color = Color(0.18, 0.25, 0.34)
-    wheel_knob.add_theme_stylebox_override("normal", knob_style)
-    wheel_knob.add_theme_stylebox_override("hover", knob_style)
-    wheel_knob.add_theme_stylebox_override("pressed", knob_style)
-    wheel_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    wheel.add_child(wheel_knob)
-    touch_buttons["wheel"] = wheel
 
 func _style_touch_button(b: Button, base: Color, pressed: Color, font_size: int) -> void:
     b.add_theme_font_size_override("font_size", font_size)
@@ -396,16 +323,6 @@ func _style_touch_button(b: Button, base: Color, pressed: Color, font_size: int)
     b.mouse_filter = Control.MOUSE_FILTER_STOP
     b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
     b.add_theme_color_override("font_disabled_color", Color(1, 1, 1))
-
-func _make_hold_button(parent: Control, caption: String, offset: Vector2, is_left: bool) -> void:
-    var b := Button.new()
-    b.text = caption
-    b.size = Vector2(150, 126)
-    b.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
-    b.position = offset
-    _style_touch_button(b, Color(0.035, 0.20, 0.34, 0.94), Color(0.05, 0.42, 0.68, 1.0), 52)
-    parent.add_child(b)
-    touch_buttons["left" if is_left else "right"] = b
 
 func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
     var b := Button.new()
@@ -446,37 +363,17 @@ func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         if event.pressed:
             var p: Vector2 = event.position
-            var wheel: Control = touch_buttons["wheel"]
-            if wheel.get_global_rect().has_point(p):
-                active_touches[event.index] = "wheel"
-                _update_steering_from_touch(p, wheel)
-            else:
-                for action in ["gas", "brake"]:
-                    var button: Button = touch_buttons[action]
-                    if button.visible and button.get_global_rect().has_point(p):
-                        active_touches[event.index] = action
-                        break
+            for action in ["gas", "brake"]:
+                var button: Button = touch_buttons[action]
+                if button.visible and button.get_global_rect().has_point(p):
+                    active_touches[event.index] = action
+                    break
             _refresh_touch_controls()
         else:
             active_touches.erase(event.index)
-            if not active_touches.values().has("wheel"):
-                steering_input = 0.0
             _refresh_touch_controls()
-    elif event is InputEventScreenDrag:
-        if active_touches.get(event.index, "") == "wheel":
-            _update_steering_from_touch(event.position, touch_buttons["wheel"])
-
-func _update_steering_from_touch(screen_position: Vector2, wheel: Control) -> void:
-    var center: Vector2 = wheel.global_position + wheel_center
-    var offset: Vector2 = screen_position - center
-    var radius := 72.0
-    var clamped := offset.limit_length(radius)
-    steering_input = clampf(clamped.x / radius, -1.0, 1.0)
-    wheel_knob.position = wheel_center + clamped - wheel_knob.size * 0.5
 
 func _refresh_touch_controls() -> void:
-    left_held = active_touches.values().has("left")
-    right_held = active_touches.values().has("right")
     gas_held = active_touches.values().has("gas")
     brake_held = active_touches.values().has("brake")
 
@@ -495,20 +392,7 @@ func _process(delta: float) -> void:
     else:
         speed = move_toward(speed, 0.0, 3.2 * delta)
 
-    # Smooth steering and vehicle-like lateral inertia.
-    var button_steer := float(right_held) - float(left_held)
-    var target_steer := steering_input if active_touches.values().has("wheel") else button_steer
-    steering_angle = move_toward(steering_angle, target_steer, 3.8 * delta)
-    var speed_factor := clampf(absf(speed) / 58.0, 0.0, 1.0)
-    var travel_direction := 1.0 if speed >= 0.0 else -1.0
-    var yaw_rate := steering_angle * (0.25 + speed_factor * 1.25) * travel_direction
-    car.rotation.y = lerpf(car.rotation.y, -yaw_rate * 0.55, 4.0 * delta)
-    lateral_velocity += steering_angle * speed_factor * 17.0 * travel_direction * delta
-    lateral_velocity = move_toward(lateral_velocity, 0.0, (2.0 + absf(speed) * 0.12) * delta)
-    car.position.x = clampf(car.position.x + lateral_velocity * delta, -5.65, 5.65)
-    if absf(car.position.x) >= 5.64:
-        lateral_velocity *= 0.25
-    car.rotation.z = lerpf(car.rotation.z, -steering_angle * speed_factor * 0.10, 3.0 * delta)
+    # Steering is temporarily disabled for the Android rendering test.
     distance += maxf(speed, 0.0) * delta * 0.8
     sway_clock += delta
     for tree in trees:
@@ -561,16 +445,9 @@ func _reset_game() -> void:
     spawn_timer = 0.8
     game_over = false
     active_touches.clear()
-    left_held = false
-    right_held = false
     gas_held = false
     brake_held = false
     sway_clock = 0.0
-    steering_angle = 0.0
-    steering_input = 0.0
-    lateral_velocity = 0.0
-    if touch_buttons.has("wheel") and is_instance_valid(wheel_knob):
-        wheel_knob.position = wheel_center - wheel_knob.size * 0.5
     car.position = Vector3(0, -0.18, 3)
     car.rotation = Vector3.ZERO
     message_label.text = ""

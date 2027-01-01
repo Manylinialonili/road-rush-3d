@@ -49,9 +49,6 @@ func _build_world() -> void:
     e.ambient_light_color = Color(0.65, 0.72, 0.82)
     e.ambient_light_energy = 0.8
     e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    e.ssao_enabled = true
-    e.ssao_radius = 2.0
-    e.ssao_intensity = 1.4
     e.fog_enabled = true
     e.fog_light_color = Color(0.66, 0.75, 0.84)
     e.fog_density = 0.0018

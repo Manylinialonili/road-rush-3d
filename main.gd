@@ -2,9 +2,9 @@ extends Node3D
 
 const ROAD_LENGTH := 180.0
 const LANES := [-4.25, 0.0, 4.25]
-const CURVE_AMPLITUDE := 3.2
-func road_curve(z: float) -> float:
-    return sin((z + 18.0) * 0.012) * CURVE_AMPLITUDE + sin((z - 52.0) * 0.006) * 1.15
+# Straight road for Android compatibility testing.
+func road_curve(_z: float) -> float:
+    return 0.0
 
 var car: CharacterBody3D
 var camera: Camera3D

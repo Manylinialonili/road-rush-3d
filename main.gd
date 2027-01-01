@@ -1,20 +1,30 @@
 extends Node3D
 
-const LANES := [-4.0, 0.0, 4.0]
 const ROAD_LENGTH := 180.0
+const LANES := [-4.25, 0.0, 4.25]
+const CURVE_AMPLITUDE := 3.2
+func road_curve(z: float) -> float:
+    return sin((z + 18.0) * 0.012) * CURVE_AMPLITUDE + sin((z - 52.0) * 0.006) * 1.15
 
 var car: CharacterBody3D
 var camera: Camera3D
-var speed := 0.0
-var distance := 0.0
 var gas_held := false
 var brake_held := false
+var speed := 0.0
+var distance := 0.0
 var game_over := false
-var spawn_timer := 1.0
+var spawn_timer := 0.0
 var traffic: Array[Node3D] = []
+var trees: Array[Node3D] = []
+var road_markings: Array[MeshInstance3D] = []
+var road_material: ShaderMaterial
+var grass_material: ShaderMaterial
+var road_scroll_offset := 0.0
+var sway_clock := 0.0
+var active_touches: Dictionary = {}
+var touch_buttons: Dictionary = {}
 var score_label: Label
 var message_label: Label
-var restart_button: Button
 
 func _ready() -> void:
     _build_world()
@@ -22,94 +32,210 @@ func _ready() -> void:
     _build_ui()
     _reset_game()
 
-func _material(color: Color, roughness: float = 0.85) -> StandardMaterial3D:
-    var m := StandardMaterial3D.new()
-    m.albedo_color = color
-    m.roughness = roughness
-    return m
-
-func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
-    var mesh := BoxMesh.new()
-    mesh.size = size
-    var item := MeshInstance3D.new()
-    item.mesh = mesh
-    item.position = pos
-    item.material_override = _material(color)
-    parent.add_child(item)
-    return item
-
 func _build_world() -> void:
-    # Keep the Android test scene deliberately simple: no fog, sky shader,
-    # procedural materials, shadows, or large numbers of decorative meshes.
+    # Detailed curved scenery with the simple Android-safe lighting setup.
     var env := WorldEnvironment.new()
-    var world := Environment.new()
-    world.background_mode = Environment.BG_COLOR
-    world.background_color = Color(0.48, 0.68, 0.84)
-    world.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    world.ambient_light_color = Color(0.72, 0.76, 0.82)
-    world.ambient_light_energy = 1.0
-    env.environment = world
+    var e := Environment.new()
+    e.background_mode = Environment.BG_COLOR
+    e.background_color = Color(0.48, 0.68, 0.84)
+    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    e.ambient_light_color = Color(0.72, 0.76, 0.82)
+    e.ambient_light_energy = 1.0
+    env.environment = e
     add_child(env)
-
     var sun := DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -25, 0)
-    sun.light_energy = 1.0
+    sun.light_energy = 1.15
     sun.shadow_enabled = false
     add_child(sun)
-
-    _box(self, Vector3(0, -0.75, -82), Vector3(50, 0.5, 220), Color(0.12, 0.38, 0.14))
-    _box(self, Vector3(0, -0.36, -82), Vector3(13.5, 0.18, 220), Color(0.075, 0.085, 0.10))
-    for side in [-1.0, 1.0]:
-        _box(self, Vector3(side * 6.65, -0.22, -82), Vector3(0.16, 0.12, 220), Color(0.92, 0.90, 0.78))
-    for z in range(-180, 15, 9):
+    _box(self, Vector3(0, -0.68, -75), Vector3(50, 0.5, 210), Color(0.12, 0.42, 0.16))
+    var grass := MeshInstance3D.new()
+    var grass_mesh := PlaneMesh.new()
+    grass_mesh.size = Vector2(50.0, 210.0)
+    grass.mesh = grass_mesh
+    grass.position = Vector3(0, -0.414, -75)
+    var grass_mat := StandardMaterial3D.new()
+    grass_mat.albedo_color = Color(0.055, 0.20, 0.07)
+    grass_mat.roughness = 1.0
+    grass.material_override = grass_mat
+    add_child(grass)
+    for z in range(-180, 15, 5):
+        var bend := road_curve(float(z))
+        var angle := -atan((road_curve(float(z + 2)) - road_curve(float(z - 2))) / 4.0)
+        var road := _box(self, Vector3(bend, -0.34, z), Vector3(13.5, 0.15, 5.2), Color(0.075, 0.082, 0.09))
+        road.rotation.y = angle
+        for side in [-1.0, 1.0]:
+            var edge := _box(self, Vector3(bend + side * 6.55, -0.12, z), Vector3(0.12, 0.18, 5.2), Color(0.92, 0.9, 0.78))
+            edge.rotation.y = angle
+            var shoulder := _box(self, Vector3(bend + side * 7.05, -0.10, z), Vector3(0.65, 0.12, 5.2), Color(0.32, 0.31, 0.28))
+            shoulder.rotation.y = angle
+    for z in range(-175, 10, 10):
         for x in [-2.15, 2.15]:
-            _box(self, Vector3(x, -0.245, float(z)), Vector3(0.12, 0.07, 4.0), Color(0.95, 0.95, 0.90))
+            var marking := _box(self, Vector3(road_curve(float(z)) + x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+            road_markings.append(marking)
+    for z in range(-180, 24, 12):
+        for x in [-9.8, 9.8]:
+            var tree := _create_tree()
+            tree.position = Vector3(road_curve(float(z)) + x, 0, z)
+            add_child(tree)
+            trees.append(tree)
 
-    # Simple roadside trees, kept intentionally low-poly.
-    for z in range(-170, 20, 24):
-        for x in [-10.0, 10.0]:
-            _box(self, Vector3(x, 0.7, float(z)), Vector3(0.42, 1.8, 0.42), Color(0.28, 0.14, 0.07))
-            var crown := MeshInstance3D.new()
-            var sphere := SphereMesh.new()
-            sphere.radius = 1.45
-            sphere.height = 2.5
-            crown.mesh = sphere
-            crown.position = Vector3(x, 2.25, float(z))
-            crown.material_override = _material(Color(0.08, 0.32, 0.12))
-            add_child(crown)
+func _create_tree() -> Node3D:
+    var tree := Node3D.new()
+    var trunk := MeshInstance3D.new()
+    var trunk_mesh := CylinderMesh.new()
+    trunk_mesh.top_radius = 0.16
+    trunk_mesh.bottom_radius = 0.28
+    trunk_mesh.height = 2.5
+    trunk_mesh.radial_segments = 9
+    trunk.mesh = trunk_mesh
+    trunk.position.y = 1.15
+    var bark := StandardMaterial3D.new()
+    bark.albedo_color = Color(0.25, 0.12, 0.055)
+    bark.roughness = 1.0
+    trunk.material_override = bark
+    trunk.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+    tree.add_child(trunk)
+    var greens := [Color(0.055, 0.27, 0.09), Color(0.075, 0.36, 0.12), Color(0.12, 0.43, 0.15)]
+    for i in range(3):
+        var crown := MeshInstance3D.new()
+        var crown_mesh := SphereMesh.new()
+        crown_mesh.radius = 1.15 - float(i) * 0.13
+        crown_mesh.height = 2.0 - float(i) * 0.2
+        crown.mesh = crown_mesh
+        crown.position = Vector3(0, 2.55 + float(i) * 0.62, 0)
+        crown.scale = Vector3(1.0 - float(i) * 0.12, 1.0, 0.92 - float(i) * 0.1)
+        var leaves := StandardMaterial3D.new()
+        leaves.albedo_color = greens[i]
+        leaves.roughness = 0.92
+        leaves.vertex_color_use_as_albedo = false
+        crown.material_override = leaves
+        crown.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+        tree.add_child(crown)
+    for side in [-1.0, 1.0]:
+        var branch := MeshInstance3D.new()
+        var branch_mesh := CylinderMesh.new()
+        branch_mesh.top_radius = 0.07
+        branch_mesh.bottom_radius = 0.12
+        branch_mesh.height = 1.15
+        branch.mesh = branch_mesh
+        branch.position = Vector3(side * 0.42, 2.05, 0)
+        branch.rotation_degrees.z = side * 38.0
+        branch.material_override = bark
+        tree.add_child(branch)
+    return tree
 
 func _build_car() -> void:
     car = CharacterBody3D.new()
     car.position = Vector3(0, -0.18, 3)
     add_child(car)
-    _build_vehicle(car, Color(0.035, 0.28, 0.95))
+    _build_vehicle(car, Color(0.035, 0.28, 0.95), true)
     camera = Camera3D.new()
     camera.position = Vector3(0, 5.2, 10.5)
     camera.rotation_degrees = Vector3(-19, 0, 0)
-    car.add_child(camera)
     camera.current = true
+    car.add_child(camera)
 
-func _build_vehicle(parent: Node3D, paint: Color) -> void:
-    _box(parent, Vector3(0, 0.43, 0), Vector3(1.72, 0.62, 3.15), paint)
-    _box(parent, Vector3(0, 0.82, -0.18), Vector3(1.32, 0.58, 1.62), paint.darkened(0.16))
-    _box(parent, Vector3(0, 0.88, -0.94), Vector3(1.15, 0.38, 0.06), Color(0.025, 0.08, 0.12))
-    _box(parent, Vector3(0, 0.88, 0.62), Vector3(1.12, 0.36, 0.06), Color(0.025, 0.08, 0.12))
+func _build_vehicle(parent: Node3D, paint: Color, is_player: bool) -> void:
+    var body := _box(parent, Vector3(0, 0.43, 0), Vector3(1.72, 0.62, 3.15), paint)
+    var body_mat := StandardMaterial3D.new()
+    body_mat.albedo_color = paint
+    body_mat.metallic = 0.38
+    body_mat.roughness = 0.28
+    body.material_override = body_mat
+    _box(parent, Vector3(0, 0.82, -0.18), Vector3(1.32, 0.58, 1.62), paint.darkened(0.12))
+    var glass := StandardMaterial3D.new()
+    glass.albedo_color = Color(0.018, 0.075, 0.105)
+    glass.metallic = 0.42
+    glass.roughness = 0.12
+    glass.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+    glass.clearcoat_enabled = true
+    glass.clearcoat = 0.9
+    glass.clearcoat_roughness = 0.08
+    var windshield := _box(parent, Vector3(0, 0.88, -0.94), Vector3(1.16, 0.39, 0.055), Color.WHITE)
+    windshield.material_override = glass
+    var rear_glass := _box(parent, Vector3(0, 0.88, 0.62), Vector3(1.12, 0.36, 0.055), Color.WHITE)
+    rear_glass.material_override = glass
+    for x in [-0.69, 0.69]:
+        var side_window := _box(parent, Vector3(x, 0.88, -0.15), Vector3(0.035, 0.36, 0.92), Color.WHITE)
+        side_window.material_override = glass
+    # Fine body accents, door seams and lower front intake.
+    for side in [-1.0, 1.0]:
+        var door_seam := _box(parent, Vector3(side * 0.866, 0.47, 0.12), Vector3(0.012, 0.36, 0.012), Color(0.012, 0.018, 0.025))
+        var handle := _box(parent, Vector3(side * 0.878, 0.68, 0.34), Vector3(0.025, 0.035, 0.18), Color(0.48, 0.52, 0.58))
+    _box(parent, Vector3(0, 0.35, -1.635), Vector3(0.78, 0.12, 0.035), Color(0.012, 0.016, 0.021))
+    for x in [-0.58, 0.58]:
+        var headlight_mat := StandardMaterial3D.new()
+        headlight_mat.albedo_color = Color(1.0, 0.91, 0.65)
+        headlight_mat.emission_enabled = true
+        headlight_mat.emission = Color(1.0, 0.78, 0.42)
+        var lamp := _box(parent, Vector3(x, 0.48, -1.59), Vector3(0.34, 0.16, 0.045), Color.WHITE)
+        lamp.material_override = headlight_mat
+        _box(parent, Vector3(x, 0.48, 1.59), Vector3(0.3, 0.14, 0.045), Color(0.8, 0.025, 0.02))
+    _box(parent, Vector3(0, 0.17, -1.61), Vector3(1.55, 0.16, 0.12), Color(0.12, 0.13, 0.15))
+    _box(parent, Vector3(0, 0.17, 1.61), Vector3(1.55, 0.16, 0.12), Color(0.12, 0.13, 0.15))
     for x in [-0.91, 0.91]:
         for z in [-1.0, 1.0]:
             var wheel := MeshInstance3D.new()
-            var cylinder := CylinderMesh.new()
-            cylinder.top_radius = 0.34
-            cylinder.bottom_radius = 0.34
-            cylinder.height = 0.22
-            cylinder.radial_segments = 12
-            wheel.mesh = cylinder
+            var wheel_mesh := CylinderMesh.new()
+            wheel_mesh.top_radius = 0.34
+            wheel_mesh.bottom_radius = 0.34
+            wheel_mesh.height = 0.22
+            wheel_mesh.radial_segments = 16
+            wheel.mesh = wheel_mesh
             wheel.position = Vector3(x, 0.28, z)
             wheel.rotation_degrees.z = 90
-            wheel.material_override = _material(Color(0.018, 0.02, 0.025))
+            var rubber := StandardMaterial3D.new()
+            rubber.albedo_color = Color(0.018, 0.02, 0.025)
+            rubber.roughness = 0.98
+            wheel.material_override = rubber
             parent.add_child(wheel)
-    for x in [-0.58, 0.58]:
-        _box(parent, Vector3(x, 0.48, -1.60), Vector3(0.30, 0.14, 0.05), Color(1.0, 0.86, 0.52))
-        _box(parent, Vector3(x, 0.48, 1.60), Vector3(0.28, 0.13, 0.05), Color(0.8, 0.025, 0.02))
+            var hub := MeshInstance3D.new()
+            var hub_mesh := CylinderMesh.new()
+            hub_mesh.top_radius = 0.16
+            hub_mesh.bottom_radius = 0.16
+            hub_mesh.height = 0.235
+            hub_mesh.radial_segments = 12
+            hub.mesh = hub_mesh
+            hub.position = Vector3(x * 1.012, 0.28, z)
+            hub.rotation_degrees.z = 90
+            var metal := StandardMaterial3D.new()
+            metal.albedo_color = Color(0.52, 0.56, 0.62)
+            metal.metallic = 0.8
+            hub.material_override = metal
+            parent.add_child(hub)
+            var rim_ring := MeshInstance3D.new()
+            var ring_mesh := TorusMesh.new()
+            ring_mesh.inner_radius = 0.105
+            ring_mesh.outer_radius = 0.145
+            rim_ring.mesh = ring_mesh
+            rim_ring.position = Vector3(x * 1.02, 0.28, z)
+            rim_ring.rotation_degrees.y = 90
+            var rim_mat := StandardMaterial3D.new()
+            rim_mat.albedo_color = Color(0.72, 0.76, 0.82)
+            rim_mat.metallic = 0.92
+            rim_mat.roughness = 0.2
+            rim_ring.material_override = rim_mat
+            parent.add_child(rim_ring)
+    _box(parent, Vector3(0, 0.17, -0.42), Vector3(1.66, 0.12, 2.35), paint.darkened(0.18))
+    # Sculpted hood highlights, side skirts, mirrors and rear aero details.
+    var hood_mat := StandardMaterial3D.new()
+    hood_mat.albedo_color = paint.lightened(0.12)
+    hood_mat.metallic = 0.55
+    hood_mat.roughness = 0.24
+    var hood_line := _box(parent, Vector3(0, 0.755, -1.02), Vector3(0.055, 0.018, 0.82), paint.lightened(0.18))
+    hood_line.material_override = hood_mat
+    for side in [-1.0, 1.0]:
+        var skirt := _box(parent, Vector3(side * 0.84, 0.22, 0.0), Vector3(0.12, 0.16, 2.45), Color(0.025, 0.03, 0.04))
+        var mirror := _box(parent, Vector3(side * 0.91, 0.82, -0.48), Vector3(0.28, 0.16, 0.3), paint.darkened(0.12))
+        mirror.rotation.z = side * -0.12
+        var arch_front := _box(parent, Vector3(side * 0.87, 0.36, -1.0), Vector3(0.12, 0.12, 0.82), Color(0.018, 0.02, 0.025))
+        var arch_rear := _box(parent, Vector3(side * 0.87, 0.36, 1.0), Vector3(0.12, 0.12, 0.82), Color(0.018, 0.02, 0.025))
+    var spoiler := _box(parent, Vector3(0, 1.05, 1.38), Vector3(1.55, 0.09, 0.24), Color(0.025, 0.03, 0.04))
+    for side in [-1.0, 1.0]:
+        _box(parent, Vector3(side * 0.48, 0.96, 1.34), Vector3(0.08, 0.22, 0.12), Color(0.035, 0.04, 0.05))
+    if is_player:
+        _box(parent, Vector3(0, 0.16, 0.05), Vector3(1.45, 0.08, 1.25), Color(0.025, 0.03, 0.04))
 
 func _build_ui() -> void:
     var layer := CanvasLayer.new()
@@ -117,119 +243,193 @@ func _build_ui() -> void:
     var panel := Control.new()
     panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     layer.add_child(panel)
-
     score_label = Label.new()
-    score_label.position = Vector2(24, 20)
-    score_label.add_theme_font_size_override("font_size", 28)
+    score_label.position = Vector2(28, 22)
+    score_label.add_theme_font_size_override("font_size", 32)
     score_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(score_label)
-
     message_label = Label.new()
-    message_label.set_anchors_preset(Control.PRESET_CENTER)
-    message_label.position = Vector2(-210, -100)
-    message_label.size = Vector2(420, 120)
+    message_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+    message_label.position = Vector2(-220, -85)
+    message_label.size = Vector2(440, 170)
     message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     message_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    message_label.add_theme_font_size_override("font_size", 34)
+    message_label.add_theme_font_size_override("font_size", 38)
     message_label.add_theme_color_override("font_color", Color.WHITE)
     panel.add_child(message_label)
+    _make_pedal_button(panel, "ГАЗ ▲", Vector2(-306, -154), true)
+    _make_pedal_button(panel, "НАЗАД ▼", Vector2(-156, -154), false)
+    var restart := Button.new()
+    restart.text = "ЗАНОВО"
+    restart.position = Vector2(-105, 25)
+    restart.size = Vector2(210, 62)
+    restart.set_anchors_preset(Control.PRESET_CENTER)
+    restart.add_theme_font_size_override("font_size", 24)
+    restart.pressed.connect(_reset_game)
+    panel.add_child(restart)
+    restart.visible = false
+    message_label.set_meta("restart_button", restart)
 
-    var gas := _make_button(panel, "ГАЗ ▲", Vector2(-320, -150), Color(0.05, 0.36, 0.16))
-    gas.button_down.connect(func(): gas_held = true)
-    gas.button_up.connect(func(): gas_held = false)
-    var brake := _make_button(panel, "ТОРМОЗ ▼", Vector2(-160, -150), Color(0.48, 0.08, 0.06))
-    brake.button_down.connect(func(): brake_held = true)
-    brake.button_up.connect(func(): brake_held = false)
+func _style_touch_button(b: Button, base: Color, pressed: Color, font_size: int) -> void:
+    b.add_theme_font_size_override("font_size", font_size)
+    b.add_theme_color_override("font_color", Color(1, 1, 1))
+    b.add_theme_color_override("font_pressed_color", Color(1, 1, 1))
+    b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+    b.add_theme_constant_override("outline_size", 0)
+    var normal := StyleBoxFlat.new()
+    normal.bg_color = base
+    normal.corner_radius_top_left = 22
+    normal.corner_radius_top_right = 22
+    normal.corner_radius_bottom_left = 22
+    normal.corner_radius_bottom_right = 22
+    normal.border_width_left = 2
+    normal.border_width_right = 2
+    normal.border_width_top = 2
+    normal.border_width_bottom = 5
+    normal.border_color = base.lightened(0.32)
+    normal.shadow_color = Color(0, 0, 0, 0.35)
+    normal.shadow_size = 7
+    normal.content_margin_left = 10
+    normal.content_margin_right = 10
+    var down := normal.duplicate() as StyleBoxFlat
+    down.bg_color = pressed
+    down.border_color = pressed.lightened(0.3)
+    down.shadow_size = 1
+    b.add_theme_stylebox_override("normal", normal)
+    b.add_theme_stylebox_override("hover", normal)
+    b.add_theme_stylebox_override("pressed", down)
+    b.focus_mode = Control.FOCUS_NONE
+    b.mouse_filter = Control.MOUSE_FILTER_STOP
+    b.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
+    b.add_theme_color_override("font_disabled_color", Color(1, 1, 1))
 
-    restart_button = Button.new()
-    restart_button.text = "ЗАНОВО"
-    restart_button.set_anchors_preset(Control.PRESET_CENTER)
-    restart_button.position = Vector2(-100, 25)
-    restart_button.size = Vector2(200, 60)
-    restart_button.pressed.connect(_reset_game)
-    panel.add_child(restart_button)
-    restart_button.visible = false
-
-func _make_button(parent: Control, caption: String, offset: Vector2, color: Color) -> Button:
+func _make_pedal_button(parent: Control, caption: String, offset: Vector2, is_gas: bool) -> void:
     var b := Button.new()
     b.text = caption
-    b.size = Vector2(145, 120)
+    b.size = Vector2(150, 126)
     b.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
     b.position = offset
-    b.add_theme_font_size_override("font_size", 24)
-    b.add_theme_color_override("font_color", Color.WHITE)
-    var style := StyleBoxFlat.new()
-    style.bg_color = color
-    style.corner_radius_top_left = 18
-    style.corner_radius_top_right = 18
-    style.corner_radius_bottom_left = 18
-    style.corner_radius_bottom_right = 18
-    b.add_theme_stylebox_override("normal", style)
-    b.add_theme_stylebox_override("hover", style)
-    b.add_theme_stylebox_override("pressed", style)
-    b.focus_mode = Control.FOCUS_NONE
+    if is_gas:
+        _style_touch_button(b, Color(0.055, 0.34, 0.16, 0.96), Color(0.08, 0.55, 0.24, 1.0), 27)
+    else:
+        _style_touch_button(b, Color(0.42, 0.075, 0.065, 0.96), Color(0.68, 0.12, 0.09, 1.0), 24)
     parent.add_child(b)
-    return b
+    touch_buttons["gas" if is_gas else "brake"] = b
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
+    var mesh := BoxMesh.new()
+    mesh.size = size
+    var mi := MeshInstance3D.new()
+    mi.mesh = mesh
+    mi.position = pos
+    var mat := StandardMaterial3D.new()
+    mat.albedo_color = color
+    mat.roughness = 0.85
+    mi.material_override = mat
+    parent.add_child(mi)
+    return mi
 
 func _spawn_traffic() -> void:
     var obstacle := Node3D.new()
-    obstacle.position = Vector3(LANES[randi() % LANES.size()], -0.18, -115.0)
+    obstacle.position = Vector3(road_curve(-115.0) + LANES[randi() % LANES.size()], -0.18, -115.0)
     add_child(obstacle)
-    var colors := [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)]
-    _build_vehicle(obstacle, colors[randi() % colors.size()])
+    var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
+    _build_vehicle(obstacle, paint, false)
     obstacle.set_meta("traffic_speed", randf_range(20.0, 34.0))
     traffic.append(obstacle)
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            var p: Vector2 = event.position
+            for action in ["gas", "brake"]:
+                var button: Button = touch_buttons[action]
+                if button.visible and button.get_global_rect().has_point(p):
+                    active_touches[event.index] = action
+                    break
+            _refresh_touch_controls()
+        else:
+            active_touches.erase(event.index)
+            _refresh_touch_controls()
+
+func _refresh_touch_controls() -> void:
+    gas_held = active_touches.values().has("gas")
+    brake_held = active_touches.values().has("brake")
 
 func _process(delta: float) -> void:
     if game_over:
         return
-    if gas_held or Input.is_action_pressed("ui_up"):
-        speed = move_toward(speed, 58.0, 24.0 * delta)
-    elif brake_held or Input.is_action_pressed("ui_down"):
-        speed = move_toward(speed, 0.0 if speed > 0.0 else -18.0, 35.0 * delta)
+    var accelerating := gas_held or Input.is_action_pressed("ui_up")
+    var reversing := brake_held or Input.is_action_pressed("ui_down")
+    if accelerating:
+        speed = move_toward(speed, 58.0, 25.0 * delta)
+    elif reversing:
+        if speed > 0.0:
+            speed = move_toward(speed, 0.0, 42.0 * delta)
+        else:
+            speed = move_toward(speed, -20.0, 15.0 * delta)
     else:
-        speed = move_toward(speed, 0.0, 3.0 * delta)
+        speed = move_toward(speed, 0.0, 3.2 * delta)
 
+    # Steering is temporarily disabled for the Android rendering test.
     distance += maxf(speed, 0.0) * delta * 0.8
+    sway_clock += delta
+    for tree in trees:
+        tree.position.z += speed * delta
+        tree.position.x = road_curve(tree.position.z) + signf(tree.position.x - road_curve(tree.position.z)) * 9.8
+        tree.rotation.z = sin(sway_clock * 1.8 + tree.position.z * 0.12) * 0.025
+        if tree.position.z > 18.0:
+            tree.position.z -= 204.0
+        elif tree.position.z < -190.0:
+            tree.position.z += 204.0
+    road_scroll_offset = fposmod(road_scroll_offset + speed * delta / ROAD_LENGTH, 1.0)
+    for marking in road_markings:
+        marking.position.z += speed * delta * 0.9
+        var lane_x := -2.15 if marking.position.x < road_curve(marking.position.z) else 2.15
+        marking.position.x = road_curve(marking.position.z) + lane_x
+        if marking.position.z > 12.0:
+            marking.position.z -= 190.0
+        elif marking.position.z < -190.0:
+            marking.position.z += 190.0
     spawn_timer -= delta
     if spawn_timer <= 0.0 and speed > 2.0:
         _spawn_traffic()
-        spawn_timer = 1.45
-
+        spawn_timer = maxf(0.72, 1.5 - distance / 1800.0)
     for obstacle in traffic.duplicate():
-        var other_speed: float = obstacle.get_meta("traffic_speed", 26.0)
-        obstacle.position.z += (speed - other_speed) * delta
-        if obstacle.position.z > 14.0 or obstacle.position.z < -190.0:
+        var traffic_speed: float = obstacle.get_meta("traffic_speed", 26.0)
+        obstacle.position.z += (speed - traffic_speed) * delta
+        var obstacle_lane := obstacle.position.x - road_curve(obstacle.position.z - (speed - traffic_speed) * delta)
+        obstacle.position.x = road_curve(obstacle.position.z) + clampf(obstacle_lane, -4.25, 4.25)
+        if obstacle.position.z > 13.0 or obstacle.position.z < -190.0:
             traffic.erase(obstacle)
             obstacle.queue_free()
             continue
-        if absf(obstacle.position.z - car.position.z) < 2.3 and absf(obstacle.position.x - car.position.x) < 1.35:
+        if absf(obstacle.position.z - car.position.z) < 2.2 and absf(obstacle.position.x - car.position.x) < 1.35:
             _end_game()
             return
-
     score_label.text = "ДИСТАНЦИЯ  %05d м    СКОРОСТЬ  %d" % [int(distance), int(absf(speed) * 6)]
 
 func _end_game() -> void:
     game_over = true
     message_label.text = "АВАРИЯ!\nДистанция: %d м" % int(distance)
-    restart_button.visible = true
+    var restart: Button = message_label.get_meta("restart_button")
+    restart.visible = true
 
 func _reset_game() -> void:
     for obstacle in traffic:
         obstacle.queue_free()
     traffic.clear()
-    speed = 0.0
     distance = 0.0
-    spawn_timer = 1.0
+    speed = 0.0
+    spawn_timer = 0.8
     game_over = false
+    active_touches.clear()
     gas_held = false
     brake_held = false
-    if car:
-        car.position = Vector3(0, -0.18, 3)
-        car.rotation = Vector3.ZERO
-    if message_label:
-        message_label.text = ""
-    if restart_button:
-        restart_button.visible = false
-    if score_label:
-        score_label.text = "ДИСТАНЦИЯ  00000 м"
+    sway_clock = 0.0
+    car.position = Vector3(0, -0.18, 3)
+    car.rotation = Vector3.ZERO
+    message_label.text = ""
+    var restart: Button = message_label.get_meta("restart_button")
+    restart.visible = false
+    score_label.text = "ДИСТАНЦИЯ  00000 м"

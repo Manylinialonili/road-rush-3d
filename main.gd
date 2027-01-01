@@ -1,7 +1,7 @@
 extends Node3D
 
 const ROAD_LENGTH := 180.0
-const LANES := [-3.2, 0.0, 3.2]
+const LANES := [-4.2, 0.0, 4.2]
 var car: CharacterBody3D
 var camera: Camera3D
 var left_held := false
@@ -67,52 +67,46 @@ func _build_world() -> void:
     sun.directional_shadow_split_3 = 0.62
     add_child(sun)
 
-    _box(self, Vector3(0, -0.68, -75), Vector3(42, 0.5, 210), Color(0.12, 0.42, 0.16))
-    _box(self, Vector3(0, -0.34, -75), Vector3(10, 0.15, 210), Color(0.12, 0.13, 0.15))
-    var asphalt := MeshInstance3D.new()
-    var road_mesh := PlaneMesh.new()
-    road_mesh.size = Vector2(10.0, 210.0)
-    asphalt.mesh = road_mesh
-    asphalt.position = Vector3(0, -0.255, -75)
-    var road_shader := Shader.new()
-    road_shader.code = """
-shader_type spatial;
-render_mode cull_disabled;
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-void fragment() {
-    vec2 flowing_uv = UV;\n    flowing_uv.y += TIME * 0.11;\n    vec2 p = flowing_uv * vec2(12.0, 240.0);
-    float n = hash(floor(p * 2.0)) * 0.10 + hash(floor(p * 0.35)) * 0.08;
-    float grain = hash(floor(UV * vec2(900.0, 1800.0))) * 0.055;
-    vec3 asphalt = vec3(0.105, 0.115, 0.13) + n + grain;
-    ALBEDO = asphalt;
-    ROUGHNESS = 0.96;
-}
-"""
-    var road_mat := ShaderMaterial.new()
-    road_mat.shader = road_shader
-    asphalt.material_override = road_mat
-    add_child(asphalt)
-    for x in [-4.75, 4.75]:
-        _box(self, Vector3(x, -0.12, -75), Vector3(0.12, 0.18, 210), Color(0.92, 0.9, 0.78))
-        _box(self, Vector3(x * 1.12, -0.10, -75), Vector3(0.65, 0.12, 210), Color(0.32, 0.31, 0.28))
-    for x in [-5.0, 5.0]:
-        _box(self, Vector3(x, -0.18, -75), Vector3(0.16, 0.12, 210), Color(0.95, 0.9, 0.65))
-    for z in range(-175, 10, 10):
-        for x in [-1.6, 1.6]:
-            var dash := _box(self, Vector3(x, -0.19, z), Vector3(0.12, 0.08, 4.5), Color(0.92, 0.92, 0.88))
+    _box(self, Vector3(0, -0.68, -82), Vector3(70, 0.5, 230), Color(0.12, 0.42, 0.16))
+    var asphalt_mat := StandardMaterial3D.new()
+    asphalt_mat.albedo_color = Color(0.105, 0.115, 0.13)
+    asphalt_mat.roughness = 0.96
+    asphalt_mat.metallic = 0.04
+    for z in range(-190, 25, 5):
+        var center := road_curve(float(z))
+        var slope := (road_curve(float(z) + 1.0) - road_curve(float(z) - 1.0)) * 0.5
+        var segment := _box(self, Vector3(center, -0.34, z), Vector3(14.0, 0.15, 5.2), Color(0.105, 0.115, 0.13))
+        segment.material_override = asphalt_mat
+        segment.rotation.y = -atan(slope)
+        for side in [-1.0, 1.0]:
+            var edge := _box(self, Vector3(center + side * 6.72, -0.19, z), Vector3(0.18, 0.12, 5.2), Color(0.96, 0.9, 0.68))
+            edge.rotation.y = -atan(slope)
+    for z in range(-185, 20, 10):
+        var center := road_curve(float(z))
+        var slope := (road_curve(float(z) + 1.0) - road_curve(float(z) - 1.0)) * 0.5
+        for lane_x in [-2.1, 2.1]:
+            var dash := _box(self, Vector3(center + lane_x, -0.19, z), Vector3(0.14, 0.07, 4.2), Color(0.94, 0.94, 0.88))
+            dash.rotation.y = -atan(slope)
+            dash.set_meta("road_lateral", lane_x)
             moving_scenery.append(dash)
-    for z in range(-180, 15, 12):
-        for x in [-8.0, 8.0]:
+    for z in range(-190, 25, 13):
+        var center := road_curve(float(z))
+        for side in [-1.0, 1.0]:
+            var lateral := side * 10.5
             var tree := Node3D.new()
-            tree.position = Vector3(x, 0, z)
+            tree.position = Vector3(center + lateral, 0, z)
+            tree.set_meta("road_lateral", lateral)
             add_child(tree)
             _box(tree, Vector3(0, 1.0, 0), Vector3(0.5, 2.0, 0.5), Color(0.32, 0.19, 0.1))
             _box(tree, Vector3(0, 2.7, 0), Vector3(2.0, 2.2, 2.0), Color(0.08, 0.38, 0.16))
             moving_scenery.append(tree)
 
+func road_curve(z: float) -> float:
+    return sin((z + 20.0) * 0.012) * 5.2 + sin((z - 48.0) * 0.006) * 2.0
+
 func _build_car() -> void:
     car = CharacterBody3D.new()
-    car.position = Vector3(0, 0.35, 3)
+    car.position = Vector3(road_curve(3.0), 0.35, 3)
     add_child(car)
     _build_vehicle(car, Color(0.035, 0.28, 0.95), true)
     camera = Camera3D.new()
@@ -257,7 +251,7 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInst
 
 func _spawn_traffic() -> void:
     var obstacle := Node3D.new()
-    obstacle.position = Vector3(LANES[randi() % LANES.size()], 0.0, -115.0)
+    obstacle.position = Vector3(road_curve(-115.0) + LANES[randi() % LANES.size()], 0.0, -115.0)
     add_child(obstacle)
     var paint: Color = [Color(0.9, 0.18, 0.12), Color(0.95, 0.65, 0.08), Color(0.65, 0.2, 0.8)][randi() % 3]
     _build_vehicle(obstacle, paint, false)
@@ -294,14 +288,16 @@ func _process(delta: float) -> void:
     elif brake_held or Input.is_action_pressed("ui_down"):
         speed = maxf(0.0, speed - 52.0 * delta)
     else:
-        speed = move_toward(speed, 26.0, 7.0 * delta)
+        speed = move_toward(speed, 0.0, 18.0 * delta)
     distance += speed * delta * 0.8
 
     # Move road markings and roadside scenery with the player's forward motion.
     for scenery in moving_scenery:
         scenery.position.z += speed * delta
         if scenery.position.z > 18.0:
-            scenery.position.z -= 192.0
+            scenery.position.z -= 205.0
+        var lateral := float(scenery.get_meta("road_lateral", 0.0))
+        scenery.position.x = road_curve(scenery.position.z) + lateral
 
     spawn_timer -= delta
     if spawn_timer <= 0:
@@ -312,11 +308,13 @@ func _process(delta: float) -> void:
         steer -= 1.0
     if right_held or Input.is_action_pressed("ui_right"):
         steer += 1.0
-    car.position.x = clampf(car.position.x + steer * 10.0 * delta, -4.1, 4.1)
+    car.position.x = clampf(car.position.x + steer * 11.0 * delta, road_curve(car.position.z) - 5.5, road_curve(car.position.z) + 5.5)
     for obstacle in traffic.duplicate():
         var traffic_speed: float = float(obstacle.get_meta("traffic_speed", 24.0))
         # Relative movement: player's speed and this traffic car's own speed are separate.
         obstacle.position.z += (speed - traffic_speed) * delta
+        var lane_index := clampi(int(round((obstacle.position.x - road_curve(obstacle.position.z)) / 4.2)) + 1, 0, 2)
+        obstacle.position.x = road_curve(obstacle.position.z) + LANES[lane_index]
         if obstacle.position.z > 13:
             traffic.erase(obstacle)
             obstacle.queue_free()

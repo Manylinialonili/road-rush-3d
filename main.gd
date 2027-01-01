@@ -312,9 +312,6 @@ func _reset_game() -> void:
         obstacle.queue_free()
     traffic.clear()
     distance = 0.0
-    for scenery in moving_scenery:
-        if scenery.is_in_group("road_dashes"):
-            pass
     speed = 0.0
     spawn_timer = 0.8
     game_over = false

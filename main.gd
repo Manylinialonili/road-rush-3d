@@ -101,8 +101,8 @@ func _build_world() -> void:
             _box(tree, Vector3(0, 2.7, 0), Vector3(2.0, 2.2, 2.0), Color(0.08, 0.38, 0.16))
             moving_scenery.append(tree)
 
-func road_curve(z: float) -> float:
-    return sin((z + 20.0) * 0.012) * 5.2 + sin((z - 48.0) * 0.006) * 2.0
+func road_curve(_z: float) -> float:
+    return 0.0
 
 func _build_car() -> void:
     car = CharacterBody3D.new()

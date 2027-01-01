@@ -52,8 +52,6 @@ func _build_world() -> void:
     e.ssao_enabled = true
     e.ssao_radius = 2.0
     e.ssao_intensity = 1.4
-    e.ssil_enabled = true
-    e.ssil_intensity = 0.45
     e.fog_enabled = true
     e.fog_light_color = Color(0.66, 0.75, 0.84)
     e.fog_density = 0.0018
@@ -163,7 +161,6 @@ void fragment() {
     vec3 base = mix(asphalt_dark, asphalt_light, patch_noise * 0.58 + 0.16);
     ALBEDO = clamp(base + vec3(variation), vec3(0.012), vec3(0.22));
     float height_detail = aggregate * 0.55 + fine_grit * 0.3 + pits * 0.15;
-    NORMAL = normalize(vec3(-dFdx(height_detail) * 0.32, -dFdy(height_detail) * 0.32, 1.0));
     ROUGHNESS = 0.97 - aggregate * 0.12;
     METALLIC = 0.0;
 }
